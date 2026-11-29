@@ -1,0 +1,64 @@
+# Rounded shield padlock with layered escutcheon. See ItemModel.h.
+PART lock_body.dat #795936 1 0.58 0
+RY 45
+S 1.414214 1 0.35
+PART lock_body.dat #795936 1 0.58 0
+RY 45
+S 1.250000 0.895 0.35
+T 0 0.042 0.027
+PART lock_shackle.dat #795936 1 0.58 0
+S 1 1 1.22
+RX 90
+T 0 0.714 0
+PART lock_rivet.dat #795936 1 0.58 0
+S 2.08 1.16 2.00
+T 0.189 0.707 0
+PART lock_rivet.dat #795936 1 0.58 0
+S 2.08 1.16 2.00
+T -0.189 0.707 0
+PART lock_rivet.dat #795936 1 0.58 0
+S 0.64 3.45 0.64
+T 0 0.718 0
+PART lock_rivet.dat #795936 1 0.58 0
+S 1.13 0.79 1.13
+T 0 0.790 0
+PART lock_plate.dat #795936 1 0.58 0
+RY 45
+S 0.96 1.32 0.66
+T 0 0.132 0.105
+PART lock_rivet.dat #795936 1 0.58 0
+S 0.74 0.59 0.74
+RX 90
+T 0 0.575 0.137
+PART lock_rivet.dat #795936 1 0.58 0
+S 0.74 0.59 0.74
+RX 90
+T 0 0.185 0.137
+PART lock_rivet.dat #1D1915 1 0.02 0
+S 1.22 0.060 1.22
+RX 90
+T 0 0.438 0.1407
+PART lock_plate.dat #1D1915 1 0.02 0
+RY 45
+S 0.34 0.28 0.018
+T 0 0.329 0.1400
+PART lock_scroll.dat #795936 1 0.58 0
+RX 90
+RZ -90
+S 1.18 1.67 2.2
+T 0.170 0.476 0.101
+PART lock_scroll.dat #795936 1 0.58 0
+RX 90
+RZ 90
+S 1.18 1.67 2.2
+T 0.170 0.322 0.101
+PART lock_scroll.dat #795936 1 0.58 0
+RX 90
+RZ 90
+S 1.18 1.67 2.2
+T -0.170 0.476 0.101
+PART lock_scroll.dat #795936 1 0.58 0
+RX 90
+RZ -90
+S 1.18 1.67 2.2
+T -0.170 0.322 0.101
