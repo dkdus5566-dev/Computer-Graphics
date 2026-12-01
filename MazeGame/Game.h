@@ -50,6 +50,7 @@ private:
     void DrawPedestal(float x, float z) const;
     void PushOutOfPedestals();           // 단상과 겹치면 밖으로 밀어낸다
     void DrawHud(int w, int h);
+    void DrawMinimap(int w, int h);      // 오른쪽 위 원형 미니맵 (주변 약 2칸만)
 
     State state = State::Title;
     Cinematic opening;                   // 오프닝 시네마틱 (Story/opening.txt)
