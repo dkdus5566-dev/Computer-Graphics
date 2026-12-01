@@ -11,7 +11,7 @@ const float kLampViewDistance = 14.0f;   // 기본 7 → 14 (안개가 끝나는
 void OnUnlock(World& w)
 {
     w.viewDistance = kLampViewDistance;
-    w.game.ShowMessage("The Minotaur mends the Lamp.\nIts light pushes back the darkness of the labyrinth.", 5.0f);
+    w.game.ShowMessage("등불에 다시 불이 켜졌습니다.\n이제 어두운 통로에서도 더 멀리 볼 수 있습니다.", 5.0f);
 }
 
 bool registered = RegisterAbility({ 'L', OnUnlock });
