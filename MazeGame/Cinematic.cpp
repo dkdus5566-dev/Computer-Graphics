@@ -22,7 +22,7 @@ namespace Gdiplus { using std::min; using std::max; }   // GDI+ 헤더가 min/ma
 namespace {
 const float kRefWidth   = 1600.0f;   // 글자 텍스처는 화면 폭 1600 기준 픽셀로 만들고, 실제 화면 폭에 맞춰 늘이거나 줄인다
 const float kFadeText   = 0.6f;      // 자막 페이드 인·아웃 (초)
-const float kCrossfade  = 1.6f;      // 장면 전환 (초)
+const float kCrossfade  = 2.0f;      // 장면 전환 (초): 앞 절반은 이전 그림이 검게 사라지고, 뒤 절반은 다음 그림이 나타난다
 const float kFadeEnd    = 1.5f;      // 마지막에 검은 화면으로 (초)
 
 // ───────────── 문자열·GDI+ 준비 ─────────────
@@ -172,7 +172,7 @@ bool Cinematic::Load(const char* scriptPath)
         if (!s.title.empty()) s.titleTex = TextRender::Make(L"", s.title, 32, 1100, false, 0xFFECCE8C, true);
         for (Block& b : s.blocks) {
             if (b.big) b.tex = TextRender::Make(L"", b.text, 48, 1520, true, 0xFFF6E2AA, true);
-            else b.tex = TextRender::Make(b.speaker, b.text, 32, 1320, true, b.speaker == L"미노타우르스" ? 0xFFFFD6BE : 0xFFFAF6EC);
+            else b.tex = TextRender::Make(b.speaker, b.text, 32, 1500, true, b.speaker == L"미노타우르스" ? 0xFFFFD6BE : 0xFFFAF6EC);
             b.duration = (b.big ? 4.0f : 3.2f) + 0.065f * (float)b.text.size();
         }
     }
@@ -208,9 +208,9 @@ void Cinematic::Advance()
 {
     ++block; blockTime = 0;
     if (block < (int)scenes[scene].blocks.size()) return;
-    if (scene + 1 < (int)scenes.size()) {                // 다음 장면: 겹쳐서 바꾼다
-        prevScene = scene; ++scene; block = 0; crossfade = 0; sceneTime = 0;
-        blockTime = -1.0f;                                // 그림이 먼저 나오고 자막은 조금 뒤에
+    if (scene + 1 < (int)scenes.size()) {                // 다음 장면: 검은 화면을 거쳐 바꾼다
+        prevScene = scene; prevSceneTime = sceneTime; ++scene; block = 0; crossfade = 0; sceneTime = 0;
+        blockTime = -1.6f;                                // 다음 그림이 다 나온 뒤에 자막
     } else {
         block = (int)scenes[scene].blocks.size();         // 끝: 검은 화면으로
     }
@@ -274,8 +274,11 @@ void Cinematic::Draw(int w, int h)
     const float W = (float)w, H = (float)h, k = W / kRefWidth;
 
     // 1) 그림: 이전 장면 위에 새 장면을 점점 진하게 (첫 장면은 검은 화면에서)
-    const float cf = Smooth01(crossfade);
-    if (prevScene >= 0 && cf < 1) DrawImage(prevScene, 1, sceneTime + 30, w, h);
+    // 장면 전환은 겹치지 않고 검은 화면을 거친다: 이전 그림 페이드 아웃 → 다음 그림 페이드 인
+    const bool first = prevScene < 0;
+    const float outA = first ? 0 : 1 - Smooth01(crossfade * 2);
+    const float cf = first ? Smooth01(crossfade) : Smooth01(crossfade * 2 - 1);   // 다음 그림의 진하기
+    if (outA > 0) DrawImage(prevScene, outA, prevSceneTime + sceneTime, w, h);   // 이전 그림은 하던 확대·이동을 이어 가며 어두워진다
     DrawImage(scene, cf, sceneTime, w, h);
 
     // 2) 벽화 효과: 회반죽을 곱하기 혼합으로 덮고(밝은 곳은 그대로, 금·얼룩은 어둡게), 위아래 문양 띠, 가장자리 어둡게

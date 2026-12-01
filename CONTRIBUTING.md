@@ -97,7 +97,7 @@ cd <저장소 폴더>
 | `MazeGame/Player.*` | 1인칭 카메라, 이동(작은 단계로 나눠 축별 충돌 → 벽을 따라 미끄러짐) |
 | `MazeGame/ItemModel.*` | 아이템 조립 파일 `Models/<아이템>.item` 읽기·그리기 |
 | `MazeGame/Ability.h` | 아이템 능력 연결 지점 |
-| `MazeGame/Cinematic.*` | 벽화 컨셉 시네마틱: 그림 + 한글 자막, 페이드 인·아웃, 장면 크로스페이드 |
+| `MazeGame/Cinematic.*` | 벽화 컨셉 시네마틱: 그림 + 한글 자막, 페이드 인·아웃, 장면은 검은 화면을 거쳐 전환 |
 | `MazeGame/TextRender.*` | 게임 전체 글자: Noto Serif KR(`Fonts/`)을 GDI+로 텍스처에 그려 붙인다. `TextRender::Draw("글자", x, y, 크기, r, g, b)` |
 | `MazeGame/HermesShoes.cpp` | 헤르메스의 신발 능력: 이동속도 ×1.25, Shift 대쉬 |
 | `MazeGame/Lamp.cpp` | 등불 능력 **기본 버전**: 가시거리 7 → 14 |
