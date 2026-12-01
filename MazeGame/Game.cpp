@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <cstdio>
 
 // ───────────── 능력 등록 ─────────────
@@ -35,14 +36,14 @@ float TextWidth(const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
     return TextRender::Width(s, SizeOf(font), font == GLUT_BITMAP_TIMES_ROMAN_24);
 }
 // 여러 줄('\n')을 가운데 정렬로 위에서 아래로
-void TextCentered(float w, float y, const std::string& s)
+void TextCentered(float w, float y, const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
 {
     size_t start = 0;
     while (start <= s.size()) {
         size_t end = s.find('\n', start); if (end == std::string::npos) end = s.size();
         std::string line = s.substr(start, end - start);
-        Text((w - TextWidth(line)) / 2, y, line);
-        y -= 30; start = end + 1;
+        Text((w - TextWidth(line, font)) / 2, y, line, font);
+        y -= SizeOf(font) * 1.4f; start = end + 1;
     }
 }
 }
@@ -158,9 +159,9 @@ void Game::Interact()
     if (NearBars()) {
         if (!metMinotaur) {
             metMinotaur = true;
-            ShowMessage("\"I am no monster, only a prisoner of this labyrinth.\n"
-                        "The relics hidden here are broken. Bring them to me and I will mend them.\n"
-                        "Their power will open the ways that are closed to you.\"", 7.0f);
+            ShowMessage("“겁낼 것 없다. 나도 이 미궁에 갇힌 몸이야.\n"
+                        "미궁 어딘가에 망가진 유물들이 있다. 찾아오면 내가 고쳐 주마.\n"
+                        "유물의 힘을 되찾으면, 막혀 있던 길도 지나갈 수 있을 게다.”", 7.0f);
             return;
         }
         bool any = false;
@@ -169,11 +170,11 @@ void Game::Interact()
             if (!it.carried) continue;
             it.carried = false; it.delivered = true; any = true;
             // 기본 메시지를 먼저 띄우고, 능력 코드(onUnlock)가 자기 메시지로 바꿀 수 있게 한다
-            ShowMessage(std::string("The Minotaur mends the ") + it.name + ". A new power awakens.");
-            if (it.letter == 'T') { maze.exitOpen = true; ShowMessage("Ariadne's Thread shows the way. The exit is open!"); }
+            ShowMessage(std::string(it.name) + " 수리 완료! 이제 유물의 힘을 쓸 수 있습니다.");
+            if (it.letter == 'T') { maze.exitOpen = true; ShowMessage("출구가 열렸습니다. 바닥의 붉은 실을 따라가세요."); }
             for (const Ability& a : RegisteredAbilities()) if (a.item == it.letter && a.onUnlock) a.onUnlock(w);
         }
-        if (!any) ShowMessage("\"Bring me the relics. I will mend them.\"");
+        if (!any) ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
         return;
     }
     // 2) 가까운 아이템 줍기
@@ -181,7 +182,7 @@ void Game::Interact()
         if (!it.onMap || it.carried || it.delivered) continue;
         if (std::hypot(player.x - it.x, player.z - it.z) < kPickRange) {
             it.carried = true;
-            ShowMessage(std::string("You picked up the ") + it.name + ". Bring it to the Minotaur.");
+            ShowMessage(std::string("유물 발견 · ") + it.name + "\n창살 앞으로 돌아가 미노타우르스에게 건네세요.");
             return;
         }
     }
@@ -251,7 +252,7 @@ void Game::KeepSafe()
     maze.hiddenOpen = hidden; maze.pitsPassable = pits;
     if (strictOk) { safeX = player.x; safeZ = player.z; return; }
     if (maze.Collides(player.x, player.z, player.radius)) {
-        ShowMessage(maze.InPit(player.x, player.z) ? "The spikes! You stagger back." : "The illusion closes around you. You stumble back.");
+        ShowMessage(maze.InPit(player.x, player.z) ? "발밑에 가시가 솟아 뒤로 물러났습니다." : "투시가 풀려 벽 너머로 지나갈 수 없습니다. 안전한 곳으로 물러났습니다.");
         player.x = safeX; player.z = safeZ;
     }
 }
@@ -428,32 +429,35 @@ void Game::DrawHud(int w, int h)
     glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
 
     if (state == State::Title) {
-        const std::string t1 = "THE LABYRINTH OF THE MINOTAUR", t2 = "Press Enter to begin   /   Esc to quit";
-        const std::string t3 = "Find the four relics and bring them to the Minotaur. Ariadne's Thread opens the exit.";
-        glColor3f(0.95f, 0.78f, 0.40f); Text((w - TextWidth(t1, GLUT_BITMAP_TIMES_ROMAN_24)) / 2, h * 0.6f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
-        glColor3f(0.85f, 0.85f, 0.85f); Text((w - TextWidth(t3)) / 2, h * 0.5f, t3);
-        glColor3f(1, 1, 1); Text((w - TextWidth(t2)) / 2, h * 0.4f, t2);
-        Text(20, 20, "W A S D / arrows: move   mouse: look   E: pick up / give   Esc: menu", GLUT_BITMAP_HELVETICA_12);
+        const std::string t1 = "미노타우르스의 미궁", t2 = "Enter로 시작   ·   Esc로 종료";
+        const std::string t3 = "미궁에 숨은 유물 네 개를 찾아 미노타우르스에게 가져가세요.\n아리아드네의 실타래가 출구로 안내합니다.";
+        glColor3f(0.95f, 0.78f, 0.40f); TextCentered((float)w, h * 0.65f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
+        glColor3f(0.85f, 0.85f, 0.85f); TextCentered((float)w, h * 0.53f, t3);
+        glColor3f(1, 1, 1); TextCentered((float)w, h * 0.36f, t2);
+        TextCentered((float)w, 46, "WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절\nE 대화 / 유물 줍기 / 건네기   ·   Esc 시작 화면", GLUT_BITMAP_HELVETICA_12);
     } else if (state == State::Clear) {
-        const std::string t1 = "YOU ESCAPED THE LABYRINTH", t2 = "Press Enter to return to the title";
-        glColor3f(1.0f, 0.9f, 0.5f); Text((w - TextWidth(t1, GLUT_BITMAP_TIMES_ROMAN_24)) / 2, h * 0.55f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
-        glColor3f(1, 1, 1); Text((w - TextWidth(t2)) / 2, h * 0.45f, t2);
+        const std::string t1 = "미궁을 탈출했습니다!", t2 = "Enter를 누르면 시작 화면으로 돌아갑니다";
+        glColor3f(1.0f, 0.9f, 0.5f); TextCentered((float)w, h * 0.55f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
+        glColor3f(1, 1, 1); TextCentered((float)w, h * 0.45f, t2);
     } else {
         // 조준점
         glColor3f(1, 1, 1);
         glBegin(GL_LINES); glVertex2f(w / 2.f - 7, h / 2.f); glVertex2f(w / 2.f + 7, h / 2.f); glVertex2f(w / 2.f, h / 2.f - 7); glVertex2f(w / 2.f, h / 2.f + 7); glEnd();
         // 들고 있는 것 / 해금된 능력
-        std::string carry = "Carrying:", power = "Powers:";
+        std::string carry = "소지한 유물:", power = "되찾은 힘:";
         for (const Item& it : items) { if (it.carried) carry += std::string(" ") + it.name + ","; if (it.delivered) power += std::string(" ") + it.name + ","; }
-        if (carry.back() == ',') carry.pop_back(); else carry += " -";
-        if (power.back() == ',') power.pop_back(); else power += " -";
+        if (carry.back() == ',') carry.pop_back(); else carry += " 없음";
+        if (power.back() == ',') power.pop_back(); else power += " 없음";
         glColor3f(0.95f, 0.85f, 0.6f); Text(20, h - 42.f, carry); Text(20, h - 72.f, power);
         // 상호작용 안내
         std::string hint;
-        if (NearBars()) hint = metMinotaur ? "[E] Give relics to the Minotaur" : "[E] Talk to the Minotaur";
+        if (NearBars()) {
+            const bool hasRelic = std::any_of(std::begin(items), std::end(items), [](const Item& it) { return it.carried; });
+            hint = metMinotaur && hasRelic ? "[E] 미노타우르스에게 유물 건네기" : "[E] 미노타우르스와 대화하기";
+        }
         for (const Item& it : items)
-            if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string("[E] Pick up the ") + it.name;
-        if (!hint.empty()) { glColor3f(1, 1, 1); Text((w - TextWidth(hint)) / 2, h * 0.3f, hint); }
+            if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string("[E] ") + it.name + " 줍기";
+        if (!hint.empty()) { glColor3f(1, 1, 1); TextCentered((float)w, h * 0.3f, hint); }
         if (messageTime > 0) { glColor3f(1.0f, 0.9f, 0.55f); TextCentered((float)w, h * 0.22f, message); }
         World wd = MakeWorld(lastDt);
         for (const Ability& a : RegisteredAbilities()) if (a.drawHud && IsDelivered(a.item)) a.drawHud(wd, w, h);

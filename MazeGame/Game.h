@@ -54,10 +54,10 @@ private:
     State state = State::Title;
     Cinematic opening;                   // 오프닝 시네마틱 (Story/opening.txt)
     Item  items[4] = {
-        { 'L', "Lamp",             "Models/lamp.item",    0.60f, { 1.0f, 0.75f, 0.35f } },
-        { 'H', "Hermes' Sandals",  "Models/hermes.item",  0.40f, { 0.95f, 0.85f, 0.55f } },
-        { 'A', "Eye of Argus",     "Models/argos.item",   0.50f, { 0.45f, 0.75f, 1.0f } },
-        { 'T', "Ariadne's Thread", "Models/ariadne.item", 0.50f, { 0.95f, 0.35f, 0.35f } },
+        { 'L', "등불",             "Models/lamp.item",    0.60f, { 1.0f, 0.75f, 0.35f } },
+        { 'H', "헤르메스의 신발",  "Models/hermes.item",  0.40f, { 0.95f, 0.85f, 0.55f } },
+        { 'A', "아르고스의 눈",     "Models/argos.item",   0.50f, { 0.45f, 0.75f, 1.0f } },
+        { 'T', "아리아드네의 실타래", "Models/ariadne.item", 0.50f, { 0.95f, 0.35f, 0.35f } },
     };
     float minoX = 0, minoZ = 0, barsX = 0, barsZ = 0;   // 미노타우르스와 창살 위치
     bool  hasMinotaur = false, metMinotaur = false;
