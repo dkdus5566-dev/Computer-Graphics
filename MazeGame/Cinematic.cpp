@@ -209,7 +209,7 @@ void Cinematic::Advance()
     ++block; blockTime = 0;
     if (block < (int)scenes[scene].blocks.size()) return;
     if (scene + 1 < (int)scenes.size()) {                // 다음 장면: 검은 화면을 거쳐 바꾼다
-        prevScene = scene; ++scene; block = 0; crossfade = 0; sceneTime = 0;
+        prevScene = scene; prevSceneTime = sceneTime; ++scene; block = 0; crossfade = 0; sceneTime = 0;
         blockTime = -1.6f;                                // 다음 그림이 다 나온 뒤에 자막
     } else {
         block = (int)scenes[scene].blocks.size();         // 끝: 검은 화면으로
@@ -278,7 +278,7 @@ void Cinematic::Draw(int w, int h)
     const bool first = prevScene < 0;
     const float outA = first ? 0 : 1 - Smooth01(crossfade * 2);
     const float cf = first ? Smooth01(crossfade) : Smooth01(crossfade * 2 - 1);   // 다음 그림의 진하기
-    if (outA > 0) DrawImage(prevScene, outA, sceneTime + 30, w, h);
+    if (outA > 0) DrawImage(prevScene, outA, prevSceneTime + sceneTime, w, h);   // 이전 그림은 하던 확대·이동을 이어 가며 어두워진다
     DrawImage(scene, cf, sceneTime, w, h);
 
     // 2) 벽화 효과: 회반죽을 곱하기 혼합으로 덮고(밝은 곳은 그대로, 금·얼룩은 어둡게), 위아래 문양 띠, 가장자리 어둡게

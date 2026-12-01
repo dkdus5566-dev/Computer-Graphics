@@ -34,6 +34,7 @@ private:
     float blockTime = 0, sceneTime = 0, total = 0;
     float fadeOut = 0;                   // 끝날 때 검은 화면으로 (0 → 1)
     int   prevScene = -1; float crossfade = 1;   // 장면 전환 진행도 (0 → 1)
+    float prevSceneTime = 0;             // 이전 장면이 끝날 때까지 흐른 시간 (전환 중에도 확대·이동을 이어 간다)
 
     void Advance();                      // 다음 자막 덩어리 / 다음 장면 / 끝
     void DrawImage(int s, float alpha, float t, int w, int h);

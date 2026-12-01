@@ -133,7 +133,49 @@ unsigned Upload(int w, int h, const unsigned char* rgba, bool repeat)
 }
 
 // 글자 외곽선(GraphicsPath)에 그림자·검은 테두리를 두르고 채운다 → 어떤 배경 위에서도 읽힌다
-TextImage Make(const std::wstring& speaker, const std::wstring& text, float size, int maxW, bool center, unsigned fillArgb, bool bold)
+// 한 줄이 maxW를 넘으면 띄어쓰기 자리에서만 나누고, 줄 길이가 비슷해지도록 나눈다 (균형 줄바꿈).
+// GDI+에 맡기면 한글을 글자 단위로 끊어 "전해 / 진다."처럼 단어가 잘리고 마지막 줄에 한 글자만 남는다.
+static std::wstring WrapBalanced(Gdiplus::Graphics& g, const Gdiplus::Font& font, const Gdiplus::StringFormat& fmt, const std::wstring& text, float maxW)
+{
+    auto width = [&](const std::wstring& s) {
+        Gdiplus::RectF box; g.MeasureString(s.c_str(), -1, &font, Gdiplus::RectF(0, 0, 100000, 10000), &fmt, &box);
+        return box.Width;
+    };
+    std::wstring out;
+    size_t start = 0;
+    while (start <= text.size()) {                       // 원래 있던 줄('\n')마다
+        size_t end = text.find(L'\n', start); if (end == std::wstring::npos) end = text.size();
+        const std::wstring line = text.substr(start, end - start);
+        if (!out.empty()) out += L'\n';
+        const float total = width(line);
+        if (total <= maxW || line.find(L' ') == std::wstring::npos) { out += line; start = end + 1; continue; }
+        std::vector<std::wstring> words; size_t p = 0;
+        while (p <= line.size()) { size_t q = line.find(L' ', p); if (q == std::wstring::npos) q = line.size(); words.push_back(line.substr(p, q - p)); p = q + 1; }
+        for (int n = (int)std::ceil(total / maxW); n <= (int)words.size(); ++n) {
+            const float target = total / n;              // 줄마다 이 길이쯤에서 나눈다
+            std::vector<std::wstring> lines(1);
+            for (const std::wstring& wd : words) {
+                std::wstring cand = lines.back().empty() ? wd : lines.back() + L" " + wd;
+                // 목표 길이를 넘을 때: 넣은 쪽과 안 넣은 쪽 중 목표에 더 가까운 쪽으로 (단, maxW는 넘지 않게)
+                if (!lines.back().empty() && (int)lines.size() < n) {
+                    const float withW = width(cand), withoutW = width(lines.back());
+                    if (withW > maxW || (withW > target && withW - target > target - withoutW)) { lines.push_back(wd); continue; }
+                }
+                lines.back() = cand;
+            }
+            bool fits = true;
+            for (const std::wstring& l : lines) if (width(l) > maxW) { fits = false; break; }
+            if (fits || n == (int)words.size()) {
+                for (size_t i = 0; i < lines.size(); ++i) { if (i) out += L'\n'; out += lines[i]; }
+                break;
+            }
+        }
+        start = end + 1;
+    }
+    return out;
+}
+
+TextImage Make(const std::wstring& speaker, const std::wstring& rawText, float size, int maxW, bool center, unsigned fillArgb, bool bold)
 {
     using namespace Gdiplus;
     Init();
@@ -143,10 +185,11 @@ TextImage Make(const std::wstring& speaker, const std::wstring& text, float size
     Font font(family, size, style, UnitPixel), sfont(sfamily, size * 0.72f, sstyle, UnitPixel);
     StringFormat fmt(StringFormat::GenericTypographic());   // 앞뒤 여백 없이 정확한 폭
     fmt.SetAlignment(center ? StringAlignmentCenter : StringAlignmentNear);
-    fmt.SetFormatFlags(fmt.GetFormatFlags() | StringFormatFlagsMeasureTrailingSpaces);
+    fmt.SetFormatFlags(fmt.GetFormatFlags() | StringFormatFlagsMeasureTrailingSpaces | StringFormatFlagsNoWrap);   // 줄바꿈은 직접 한다
 
     Bitmap probe(1, 1, PixelFormat32bppARGB); Graphics pg(&probe);
     pg.SetTextRenderingHint(TextRenderingHintAntiAlias);
+    const std::wstring text = WrapBalanced(pg, font, fmt, rawText, (float)maxW);
     RectF layout(0, 0, (REAL)maxW, 10000), box, sbox;
     pg.MeasureString(text.c_str(), -1, &font, layout, &fmt, &box);
     float speakerH = 0;
