@@ -2,6 +2,7 @@
 // 게임 진행: 시작 화면 → 미로 탐색(아이템 줍기, 미노타우르스에게 전달, 능력 해금) → 출구로 탈출
 #include <string>
 #include "Ability.h"
+#include "Cinematic.h"
 #include "ItemModel.h"
 #include "Maze.h"
 #include "Mesh.h"
@@ -32,7 +33,7 @@ public:
     bool   xray = false;                 // 투시 (아르고스의 눈 능력이 켠다)
 
 private:
-    enum class State { Title, Play, Clear };
+    enum class State { Title, Prologue, Play, Clear };
     struct Item {
         char letter; const char* name; const char* file; float height; float color[3];
         ItemModel model;
@@ -41,6 +42,7 @@ private:
     };
 
     void Reset();
+    void BeginPlay();                    // 오프닝이 끝나면(또는 건너뛰면) 미로 시작
     void Interact();                     // E 키
     World MakeWorld(float dt);
     void DrawItem(const Item& it, bool transparent) const;
@@ -50,6 +52,7 @@ private:
     void DrawHud(int w, int h);
 
     State state = State::Title;
+    Cinematic opening;                   // 오프닝 시네마틱 (Story/opening.txt)
     Item  items[4] = {
         { 'L', "Lamp",             "Models/lamp.item",    0.60f, { 1.0f, 0.75f, 0.35f } },
         { 'H', "Hermes' Sandals",  "Models/hermes.item",  0.40f, { 0.95f, 0.85f, 0.55f } },

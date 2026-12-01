@@ -1,4 +1,5 @@
 ﻿#include "Game.h"
+#include "TextRender.h"
 #include <GL/freeglut.h>
 #include <algorithm>
 #include <cctype>
@@ -20,10 +21,18 @@ const float kPedScale = 1.06f;      // 가로 크기 → 아래 한 변의 절�
 const float kPedHalf = 0.44f * kPedScale / 1.41421356f;
 const float kBarsRange = 2.4f;       // 창살 칸 중심에서 이 거리 안이면 미노타우르스와 대화·전달 (앞 칸 가운데 = 2.0)
 
+// 글자 크기: 예전 GLUT 글꼴 이름을 그대로 크기 표시로 쓴다 (Noto Serif KR로 그린다, TextRender.h)
+float SizeOf(void* font) { return font == GLUT_BITMAP_TIMES_ROMAN_24 ? 40.0f : font == GLUT_BITMAP_HELVETICA_12 ? 16.0f : 22.0f; }
+
+// 지금 glColor 색으로 (x, y)에 글자를 그린다. 큰 제목(TIMES_ROMAN_24)은 굵게
 void Text(float x, float y, const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
 {
-    glRasterPos2f(std::max(x, 10.0f), y);   // 시작점이 화면 밖이면 글자 전체가 안 그려지므로 왼쪽 끝에 맞춘다
-    glutBitmapString(font, (const unsigned char*)s.c_str());
+    GLfloat c[4]; glGetFloatv(GL_CURRENT_COLOR, c);
+    TextRender::Draw(s, std::max(x, 10.0f), y, SizeOf(font), c[0], c[1], c[2], c[3], 0, font == GLUT_BITMAP_TIMES_ROMAN_24);
+}
+float TextWidth(const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
+{
+    return TextRender::Width(s, SizeOf(font), font == GLUT_BITMAP_TIMES_ROMAN_24);
 }
 // 여러 줄('\n')을 가운데 정렬로 위에서 아래로
 void TextCentered(float w, float y, const std::string& s)
@@ -32,13 +41,9 @@ void TextCentered(float w, float y, const std::string& s)
     while (start <= s.size()) {
         size_t end = s.find('\n', start); if (end == std::string::npos) end = s.size();
         std::string line = s.substr(start, end - start);
-        Text((w - glutBitmapLength(GLUT_BITMAP_HELVETICA_18, (const unsigned char*)line.c_str())) / 2, y, line);
-        y -= 24; start = end + 1;
+        Text((w - TextWidth(line)) / 2, y, line);
+        y -= 30; start = end + 1;
     }
-}
-float TextWidth(const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
-{
-    return (float)glutBitmapLength(font, (const unsigned char*)s.c_str());
 }
 }
 
@@ -47,6 +52,8 @@ bool Game::Init()
     if (!maze.Load("Maps/maze.txt")) return false;
     maze.Build();
     for (Item& it : items) it.model.Load(it.file);   // 없으면 임시 구로 그린다
+    TextRender::Init();                              // Noto Serif KR (Fonts/)
+    opening.Load("Story/opening.txt");               // 없으면 오프닝 없이 바로 시작
     if (!LoadMesh("Models/pedestal.dat", pedestal)) printf("단상 모델 없음: Models/pedestal.dat (단상 없이 진행)\n");
     Reset();
     return true;
@@ -98,8 +105,16 @@ void Game::KeyDown(unsigned char key)
     key = (unsigned char)std::tolower(key);
     keys[key] = true;
     if (state == State::Title) {
-        if (key == 13 || key == ' ') { Reset(); state = State::Play; mouseCentered = false; glutSetCursor(GLUT_CURSOR_NONE); }
+        if (key == 13 || key == ' ') {
+            if (opening.Loaded()) { state = State::Prologue; opening.Start(); }
+            else BeginPlay();
+        }
         if (key == 27) quit = true;
+        return;
+    }
+    if (state == State::Prologue) {          // 오프닝: Space/Enter 다음 자막, Esc 건너뛰기
+        if (key == 13 || key == ' ') opening.Next();
+        if (key == 27) opening.Skip();
         return;
     }
     if (state == State::Clear) {
@@ -173,10 +188,23 @@ void Game::Interact()
 }
 
 // ───────────── 갱신 ─────────────
+void Game::BeginPlay()
+{
+    Reset();
+    state = State::Play;
+    mouseCentered = false;
+    glutSetCursor(GLUT_CURSOR_NONE);
+}
+
 void Game::Update(float dt)
 {
     lastDt = dt;
     if (messageTime > 0) messageTime -= dt;
+    if (state == State::Prologue) {
+        opening.Update(dt);
+        if (!opening.Running()) BeginPlay();
+        return;
+    }
     if (state != State::Play) return;
     time += dt;
 
@@ -330,6 +358,7 @@ void Game::DrawMinotaur() const
 
 void Game::Draw(int w, int h)
 {
+    if (state == State::Prologue) { opening.Draw(w, h); return; }
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (state == State::Play) {
@@ -418,7 +447,7 @@ void Game::DrawHud(int w, int h)
         for (const Item& it : items) { if (it.carried) carry += std::string(" ") + it.name + ","; if (it.delivered) power += std::string(" ") + it.name + ","; }
         if (carry.back() == ',') carry.pop_back(); else carry += " -";
         if (power.back() == ',') power.pop_back(); else power += " -";
-        glColor3f(0.95f, 0.85f, 0.6f); Text(20, h - 30.f, carry); Text(20, h - 55.f, power);
+        glColor3f(0.95f, 0.85f, 0.6f); Text(20, h - 42.f, carry); Text(20, h - 72.f, power);
         // 상호작용 안내
         std::string hint;
         if (NearBars()) hint = metMinotaur ? "[E] Give relics to the Minotaur" : "[E] Talk to the Minotaur";

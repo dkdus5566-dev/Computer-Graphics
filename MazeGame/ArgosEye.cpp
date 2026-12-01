@@ -4,6 +4,7 @@
 #include <GL/freeglut.h>
 #include <algorithm>
 #include "Ability.h"
+#include "TextRender.h"
 #include "Game.h"
 
 namespace {
@@ -45,8 +46,7 @@ void DrawHud(World&, int w, int)
     glRectf(x, y, x + width, y + height);
     if (on) glColor3f(0.5f, 0.8f, 1.0f); else if (fill >= 1.0f) glColor3f(0.4f, 0.7f, 1.0f); else glColor3f(0.3f, 0.45f, 0.6f);
     glRectf(x, y, x + width * fill, y + height);
-    glRasterPos2f(x, y + 18);
-    glutBitmapString(GLUT_BITMAP_HELVETICA_12, (const unsigned char*)(on ? "SIGHT OF ARGUS" : fill >= 1.0f ? "SIGHT [Q] ready" : "SIGHT recharging"));
+    TextRender::Draw(on ? "SIGHT OF ARGUS" : fill >= 1.0f ? "SIGHT [Q] ready" : "SIGHT recharging", x, y + 18, 16, 0.75f, 0.88f, 1.0f);
 }
 
 bool registered = RegisterAbility({ 'A', OnUnlock, Update, OnKey, nullptr, nullptr, DrawHud });

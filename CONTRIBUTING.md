@@ -56,6 +56,7 @@
 
 - 빌드하면 exe가 `Bin/Debug/`에 생기고 `freeglut.dll`이 자동 복사된다. exe는 git에 없으므로 **각자 PC에서 빌드**한다.
 - 게임 실행: VS에서 MazeGame을 시작 프로젝트로 → F5. 또는 저장소 폴더에서 `.\Bin\Debug\MazeGame.exe` (`Maps/`, `Models/`를 상대경로로 읽는다).
+- **글꼴:** 게임 글자는 Noto Serif KR(`Fonts/`, SIL OFL 1.1)을 쓴다. OFL이라 `Fonts/OFL.txt`와 함께 저장소·제출 파일에 넣어 배포할 수 있다 (글꼴만 따로 판매 금지). 제출할 때 `Bin/` 옆에 `Fonts/` 폴더도 넣는다.
 - 디버그 실행 시 작업 폴더 = **저장소 루트**. 파일 경로는 항상 상대경로 (`"Models/xxx.dat"`). 절대경로(`C:\...`) 금지.
 
 ---
@@ -96,6 +97,8 @@ cd <저장소 폴더>
 | `MazeGame/Player.*` | 1인칭 카메라, 이동(작은 단계로 나눠 축별 충돌 → 벽을 따라 미끄러짐) |
 | `MazeGame/ItemModel.*` | 아이템 조립 파일 `Models/<아이템>.item` 읽기·그리기 |
 | `MazeGame/Ability.h` | 아이템 능력 연결 지점 |
+| `MazeGame/Cinematic.*` | 벽화 컨셉 시네마틱: 그림 + 한글 자막, 페이드 인·아웃, 장면 크로스페이드 |
+| `MazeGame/TextRender.*` | 게임 전체 글자: Noto Serif KR(`Fonts/`)을 GDI+로 텍스처에 그려 붙인다. `TextRender::Draw("글자", x, y, 크기, r, g, b)` |
 | `MazeGame/HermesShoes.cpp` | 헤르메스의 신발 능력: 이동속도 ×1.25, Shift 대쉬 |
 | `MazeGame/Lamp.cpp` | 등불 능력 **기본 버전**: 가시거리 7 → 14 |
 | `MazeGame/ArgosEye.cpp` | 아르고스의 눈 능력 **기본 버전**: Q → 5초 투시, 쿨타임 8초 |
@@ -103,6 +106,7 @@ cd <저장소 폴더>
 
 - **게임 흐름 (메트로베니아식, 고정 지도):** 가운데 방에 갇힌 미노타우르스(아군)에게 창살 앞에서 말을 건다 → 미로에서 유물을 주워 전달하면 고쳐 주고 능력이 생긴다 → 능력으로 전에 못 가던 곳을 지난다.
   남쪽에서 등불·아르고스의 눈 → **가짜 벽**(눈으로 투시하는 동안만 보이고 지나감) 너머 동쪽에서 신발 → **가시 구덩이**(대쉬로만 넘음) 너머 북쪽에서 실타래 → 출구.
+- **오프닝:** 시작 화면에서 Enter → `Story/opening.txt` 대본대로 시네마틱 (Space/Enter 다음 자막, Esc 건너뛰기) → 미로. 자막은 대본 파일만 고치면 된다 (형식은 파일 맨 위). 그림은 `Images/story/`.
 - **지도:** `Maps/maze.txt` 글자로 고친다 (`#` 벽, `S` 시작, `M` 미노타우르스, `B` 창살, `%` 가짜 벽, `^` 가시 구덩이, `X` 출구, `L H A T` 아이템). 파일 맨 위 설명 참고.
 - **단상:** 아이템은 단상 위에 떠 있다. 단상은 분할 4인 SOR(`Models/pedestal.prof`/`.dat`, 옆면 4개가 위로 좁아지는 사다리꼴, 윗면은 낮은 피라미드)이고, 게임에서 면 법선과 돌 텍스처로 그린다. 플레이어는 단상을 통과하지 못한다.
 - **아이템 모델:** `Models/<아이템>.item`에 부품 `.dat`과 변환·색을 적는다. 형식은 `MazeGame/ItemModel.h` 맨 위 설명, 예시는 `Models/hermes.item`, `Models/lamp.item`. 파일이 없으면 게임에서 임시 구로 보인다. 아르고스는 `Models/argos.item`, 실타래는 `Models/ariadne.item`.
@@ -130,6 +134,9 @@ Common/               ← 모델러·게임 공용 코드 (Mesh, 파일 입출�
 SORModeler/           ← SOR 모델러 (프로파일 → 3D Mesh → .dat 저장)
 MazeGame/             ← 미로 게임
 Maps/                 ← 미로 지도 (maze.txt)
+Story/                ← 시네마틱 대본 (opening.txt)
+Images/story/         ← 시네마틱 그림 (1280×720 JPG)
+Fonts/                ← 게임 글꼴 (Noto Serif KR Regular·Bold + OFL.txt 라이선스)
 Models/               ← SOR 모델 데이터 (.dat 등)
 docs/items/           ← 아이템 설계서 (_TEMPLATE.md 복사해서 작성)
 docs/ai-log/          ← 담당별 발표용 AI 활용 기록 (_TEMPLATE.md 복사해서 작성)

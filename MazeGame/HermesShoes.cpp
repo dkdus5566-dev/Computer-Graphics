@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include "Ability.h"
+#include "TextRender.h"
 #include "Game.h"
 
 namespace {
@@ -60,8 +61,7 @@ void DrawHud(World&, int w, int)
     glRectf(x, y, x + width, y + height);
     if (fill >= 1.0f) glColor3f(1.0f, 0.85f, 0.4f); else glColor3f(0.6f, 0.5f, 0.3f);
     glRectf(x, y, x + width * fill, y + height);
-    glRasterPos2f(x, y + 18);
-    glutBitmapString(GLUT_BITMAP_HELVETICA_12, (const unsigned char*)(fill >= 1.0f ? "DASH [Shift] ready" : "DASH recharging"));
+    TextRender::Draw(fill >= 1.0f ? "DASH [Shift] ready" : "DASH recharging", x, y + 18, 16, 1.0f, 0.9f, 0.7f);
 }
 
 bool registered = RegisterAbility({ 'H', OnUnlock, Update, nullptr, OnSpecial, nullptr, DrawHud });
