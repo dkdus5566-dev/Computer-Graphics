@@ -459,8 +459,110 @@ void Game::DrawHud(int w, int h)
             if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string("[E] ") + it.name + " 줍기";
         if (!hint.empty()) { glColor3f(1, 1, 1); TextCentered((float)w, h * 0.3f, hint); }
         if (messageTime > 0) { glColor3f(1.0f, 0.9f, 0.55f); TextCentered((float)w, h * 0.22f, message); }
+        DrawMinimap(w, h);
         World wd = MakeWorld(lastDt);
         for (const Ability& a : RegisteredAbilities()) if (a.drawHud && IsDelivered(a.item)) a.drawHud(wd, w, h);
     }
     glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
+}
+
+// ───────────── 미니맵 ─────────────
+// 오른쪽 위 원 안에 플레이어 주변 반지름 kMapRange만 보여 준다. 바라보는 방향이 항상 위쪽이 되도록 지도를 돌린다.
+// 변환 (2D 모델뷰): 원 중심으로 이동 → yaw만큼 회전 → 크기(월드 1 = s 픽셀, z는 화면 아래가 +라서 −s) → 플레이어 위치를 원점으로
+// 원 밖으로 나가는 칸은 스텐실 버퍼로 자른다: 먼저 원을 스텐실에 1로 그리고, 지도는 스텐실이 1인 곳에만 그린다.
+namespace {
+const float kMapRange = 4.2f;      // 보이는 반지름 (월드 단위, 한 칸 = 2) → 주변 약 2칸
+const float kMapPixels = 56.0f;    // 화면에서 원의 반지름 (픽셀)
+
+void Disc(float cx, float cy, float r, int seg = 48)
+{
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(cx, cy);
+    for (int i = 0; i <= seg; ++i) { float a = i * 6.2831853f / seg; glVertex2f(cx + r * std::cos(a), cy + r * std::sin(a)); }
+    glEnd();
+}
+void Ring(float cx, float cy, float r0, float r1, int seg = 48)
+{
+    glBegin(GL_TRIANGLE_STRIP);
+    for (int i = 0; i <= seg; ++i) { float a = i * 6.2831853f / seg, c = std::cos(a), s = std::sin(a); glVertex2f(cx + r0 * c, cy + r0 * s); glVertex2f(cx + r1 * c, cy + r1 * s); }
+    glEnd();
+}
+}
+
+void Game::DrawMinimap(int w, int h)
+{
+    const float cx = w - kMapPixels - 20.0f, cy = h - kMapPixels - 20.0f;
+    const float s = kMapPixels / kMapRange;                 // 월드 1 → s 픽셀
+    GLint stencilBits = 0; glGetIntegerv(GL_STENCIL_BITS, &stencilBits);
+
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(0.05f, 0.04f, 0.03f, 0.72f);                   // 바탕 (어두운 원)
+    Disc(cx, cy, kMapPixels);
+
+    if (stencilBits > 0) {                                   // 1) 원 모양을 스텐실에 새긴다 (색은 안 칠함)
+        glClear(GL_STENCIL_BUFFER_BIT);
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, 1, 0xFF); glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        Disc(cx, cy, kMapPixels - 2);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glStencilFunc(GL_EQUAL, 1, 0xFF); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);   // 2) 원 안에만 그린다
+    }
+
+    glPushMatrix();
+    glTranslatef(cx, cy, 0);
+    glRotatef(player.yaw, 0, 0, 1);
+    glScalef(s, -s, 1);
+    glTranslatef(-player.x, -player.z, 0);
+    glLineWidth(2.0f);
+    int pc, pr; maze.CellOf(player.x, player.z, pc, pr);
+    const int reach = (int)std::ceil(kMapRange / maze.cell) + 1;
+    for (int r = pr - reach; r <= pr + reach; ++r)
+        for (int c = pc - reach; c <= pc + reach; ++c) {
+            float x, z; maze.CellCenter(c, r, x, z);
+            if (std::hypot(x - player.x, z - player.z) > kMapRange + maze.cell) continue;
+            // 길을 칸으로 칠하지 않고, 벽과 길이 맞닿은 경계선만 그린다 (외곽선 지도)
+            const char ch = maze.At(c, r);
+            const float x0 = c * maze.cell, z0 = r * maze.cell, x1 = x0 + maze.cell, z1 = z0 + maze.cell;
+            auto wallLike = [&](char k) { return k == '#' || k == '%' || k == 'X'; };   // 가짜 벽도 벽처럼 (비밀)
+            if (wallLike(ch)) {
+                if (ch == 'X') { if (maze.exitOpen) glColor4f(1.0f, 0.95f, 0.75f, 1); else glColor4f(0.95f, 0.72f, 0.25f, 1); }   // 출구
+                else glColor4f(0.92f, 0.82f, 0.60f, 0.95f);                                                                     // 벽 경계
+                glBegin(GL_LINES);
+                if (!wallLike(maze.At(c, r - 1))) { glVertex2f(x0, z0); glVertex2f(x1, z0); }   // 북쪽 면
+                if (!wallLike(maze.At(c, r + 1))) { glVertex2f(x0, z1); glVertex2f(x1, z1); }   // 남쪽 면
+                if (!wallLike(maze.At(c - 1, r))) { glVertex2f(x0, z0); glVertex2f(x0, z1); }   // 서쪽 면
+                if (!wallLike(maze.At(c + 1, r))) { glVertex2f(x1, z0); glVertex2f(x1, z1); }   // 동쪽 면
+                glEnd();
+            } else if (ch == '^') {                                                              // 가시 구덩이: 붉은 X
+                glColor4f(0.85f, 0.2f, 0.12f, 0.95f);
+                const float m = 0.45f;
+                glBegin(GL_LINES); glVertex2f(x0 + m, z0 + m); glVertex2f(x1 - m, z1 - m); glVertex2f(x1 - m, z0 + m); glVertex2f(x0 + m, z1 - m); glEnd();
+            } else if (ch == 'B') {                                                              // 창살: 통로를 가로지르는 금색 선
+                glColor4f(0.95f, 0.72f, 0.25f, 1);
+                const bool alongX = !wallLike(maze.At(c, r - 1)) || !wallLike(maze.At(c, r + 1));
+                glBegin(GL_LINES);
+                if (alongX) { glVertex2f(x0, (z0 + z1) / 2); glVertex2f(x1, (z0 + z1) / 2); } else { glVertex2f((x0 + x1) / 2, z0); glVertex2f((x0 + x1) / 2, z1); }
+                glEnd();
+            } else if (ch == 'M') {                                                              // 미노타우르스: 붉은 점
+                glColor4f(0.95f, 0.25f, 0.1f, 1); glPushMatrix(); glTranslatef((x0 + x1) / 2, (z0 + z1) / 2, 0); Disc(0, 0, 0.35f, 16); glPopMatrix();
+            }
+        }
+    glPopMatrix();
+    glLineWidth(1.0f);
+    if (stencilBits > 0) glDisable(GL_STENCIL_TEST);
+
+    // 3) 테두리, 북쪽 표시, 가운데 플레이어 화살표 (항상 위쪽)
+    glColor4f(0.15f, 0.10f, 0.06f, 0.95f); Ring(cx, cy, kMapPixels - 2, kMapPixels + 4);
+    glColor4f(0.80f, 0.62f, 0.30f, 1.0f);  Ring(cx, cy, kMapPixels + 1, kMapPixels + 3);
+    {
+        // 북쪽(−z)이 화면에서 어디인지: 지도를 yaw만큼 돌렸으므로 북쪽 방향 (0, +1)도 yaw만큼 돈다
+        const float a = (90.0f + player.yaw) * 3.14159265f / 180.0f;
+        const float nx = cx + (kMapPixels - 8) * std::cos(a), ny = cy + (kMapPixels - 8) * std::sin(a);
+        glColor4f(0, 0, 0, 0.6f); Disc(nx, ny, 7, 16);
+        TextRender::Draw("N", nx, ny - 5, 11, 0.95f, 0.85f, 0.55f, 1.0f, 1, true);
+    }
+    glColor4f(1.0f, 0.9f, 0.55f, 1);
+    glBegin(GL_TRIANGLES); glVertex2f(cx, cy + 7); glVertex2f(cx - 5, cy - 5); glVertex2f(cx + 5, cy - 5); glEnd();
+    glDisable(GL_BLEND);
 }

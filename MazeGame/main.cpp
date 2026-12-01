@@ -33,7 +33,7 @@ int main(int argc, char** argv)
 {
     InitConsoleUtf8();
     glutInit(&argc, argv);
-    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH | GLUT_STENCIL);   // 스텐실: 미니맵을 원 모양으로 자른다
     glutInitWindowSize(winW, winH);
     glutCreateWindow("MazeGame");
     SetWindowTextW(WindowFromDC(wglGetCurrentDC()), L"미노타우르스의 미궁");
