@@ -5,6 +5,7 @@
 #include <algorithm>
 #include "Ability.h"
 #include "Game.h"
+#include "HudText.h"
 
 namespace {
 const float kDuration = 5.0f;    // 투시 지속 시간 (초)
@@ -15,7 +16,7 @@ float active = 0, cooldown = 0;
 void OnUnlock(World& w)
 {
     active = cooldown = 0;
-    w.game.ShowMessage("The Minotaur mends the Eye of Argus.\nPress Q to see through the walls for a while.", 5.0f);
+    w.game.ShowMessage("아르고스의 눈이 다시 빛납니다.\nQ를 누르면 잠시 벽 너머가 보입니다. 그동안 가짜 벽을 통과할 수 있습니다.", 5.0f);
 }
 
 void OnKey(World& w, unsigned char key)
@@ -45,8 +46,7 @@ void DrawHud(World&, int w, int)
     glRectf(x, y, x + width, y + height);
     if (on) glColor3f(0.5f, 0.8f, 1.0f); else if (fill >= 1.0f) glColor3f(0.4f, 0.7f, 1.0f); else glColor3f(0.3f, 0.45f, 0.6f);
     glRectf(x, y, x + width * fill, y + height);
-    glRasterPos2f(x, y + 18);
-    glutBitmapString(GLUT_BITMAP_HELVETICA_12, (const unsigned char*)(on ? "SIGHT OF ARGUS" : fill >= 1.0f ? "SIGHT [Q] ready" : "SIGHT recharging"));
+    HudText::Draw(x, y + 18, on ? "투시 중" : fill >= 1.0f ? "[Q] 투시 가능" : "투시 충전 중", HudText::Size::Small);
 }
 
 bool registered = RegisterAbility({ 'A', OnUnlock, Update, OnKey, nullptr, nullptr, DrawHud });

@@ -16,7 +16,7 @@ bool showThread = true;
 void OnUnlock(World& w)
 {
     showThread = true;
-    w.game.ShowMessage("The Minotaur mends Ariadne's Thread. The exit is open!\nFollow the red thread (T to hide or show).", 6.0f);
+    w.game.ShowMessage("실타래가 풀리며 출구가 열렸습니다! 바닥의 붉은 실을 따라가세요.\nT를 누르면 실을 숨기거나 다시 볼 수 있습니다.", 6.0f);
 }
 
 void OnKey(World&, unsigned char key)
