@@ -58,7 +58,8 @@ void DrawHud(World& wd, int w, int)
 {
     static const float gold[3] = { 1.0f, 0.78f, 0.32f };
     const float fill = 1.0f - cooldown / kCooldown;
-    Hud::RadialGauge(w - 64.0f, 78.0f, 30.0f, fill, gold, fill >= 1.0f, "Shift", "돌진", wd.time);
+    const float k = Hud::K();                                    // 화면 배율 (높이 720 기준)
+    Hud::RadialGauge(w - 78 * k, 96 * k, 40 * k, fill, gold, fill >= 1.0f, "Shift", "돌진", wd.time);
 }
 
 bool registered = RegisterAbility({ 'H', OnUnlock, Update, nullptr, OnSpecial, nullptr, DrawHud });

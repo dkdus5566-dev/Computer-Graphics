@@ -63,8 +63,8 @@ private:
     void PushOutOfPedestals();           // 단상과 겹치면 밖으로 밀어낸다
     void DrawHud(int w, int h);
     void DrawMinimap(int w, int h);      // 오른쪽 위 원형 미니맵 (주변 약 2칸만)
-    void DrawRelicPanel(int w, int h);   // 왼쪽 위 유물 패널: 못 찾은 유물은 실루엣, 찾으면 원래 색
-    std::string Objective() const;       // 유물 패널 아래 띠의 다음 목표 문장
+    void DrawRelicPanel(int w, int h);   // 왼쪽 가운데 세로 유물 패널: 못 찾은 유물은 실루엣, 찾으면 원래 색
+    std::string Objective() const;       // 왼쪽 위 띠의 다음 목표 문장
 
     // ── 메뉴: 시작 화면·일시정지·설정·확인창·탈출 화면 ──
     // screen이 None이 아니면 메뉴가 입력을 받고, 플레이 중이면 시간이 멈춘다 (일시정지)

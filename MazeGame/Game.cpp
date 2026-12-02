@@ -184,9 +184,9 @@ void Game::MouseButton(int button, int st, int x, int y, int, int h)
     const std::vector<MenuItem> list = MenuItems();
     if (i < 0 || i >= (int)list.size() || !list[i].entry.enabled) return;
     selected = i;
-    // 설정 항목: 값 왼쪽 화살표 쪽을 누르면 −, 오른쪽이면 +, 이름을 누르면 Enter와 같다 (Menu.cpp의 값 위치와 맞춤)
-    const float vx = menuLayout.x + menuLayout.w - 95;
-    if (list[i].entry.value.empty() || x < vx - 90) Activate(list[i].act, 0);
+    // 설정 항목: 값 왼쪽 화살표 쪽을 누르면 −, 오른쪽이면 +, 이름을 누르면 Enter와 같다 (값 위치는 Menu::Draw가 알려 준다)
+    const float vx = menuLayout.valueX;
+    if (list[i].entry.value.empty() || x < vx - menuLayout.arrowDx * 1.15f) Activate(list[i].act, 0);
     else Activate(list[i].act, x < vx ? -1 : 1);
 }
 
@@ -343,16 +343,17 @@ void Game::DrawMenu(int w, int h)
     const std::string nav = "↑ ↓ 고르기   ·   Enter 선택";
     std::string title, body = menuNote, footer;
     float cy = -1;
+    Menu::Style style;
     if (state == State::Play) Menu::Dim(w, h, 0.55f);
     switch (screen) {
-    case Screen::Title:    footer = nav + "   ·   Esc 종료"; cy = h * 0.36f; break;
+    case Screen::Title:    footer = nav + "   ·   Esc 종료"; cy = h * 0.355f; style = Menu::Style::Large(); break;
     case Screen::Pause:    title = "일시정지"; footer = nav + "   ·   Esc 계속하기"; break;
     case Screen::Settings: title = "설정"; footer = "↑ ↓ 고르기   ·   ← → 값 바꾸기   ·   Esc 돌아가기"; break;
     case Screen::Confirm:  title = "확인"; body = askText; footer = "← → 또는 ↑ ↓ 고르기   ·   Enter 선택   ·   Esc 아니오"; break;
     case Screen::Clear:    title = "미궁을 탈출했습니다!"; body = "붉은 실을 따라 마침내 미궁 밖으로 나왔습니다."; footer = nav; break;
     default: break;
     }
-    menuLayout = Menu::Draw(w, h, title, body, entries, selected, footer, cy);
+    menuLayout = Menu::Draw(w, h, title, body, entries, selected, footer, cy, style);
 }
 
 void Game::Interact()
@@ -643,22 +644,34 @@ void Game::DrawHud(int w, int h)
     glMatrixMode(GL_PROJECTION); glLoadIdentity(); gluOrtho2D(0, w, 0, h);
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
     glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
+    Hud::SetScale(Menu::Scale(h));       // HUD 크기: 높이 720 기준 × 창 높이 비례
 
     if (state == State::Title) {
         // 제목과 소개는 위쪽, 메뉴 패널은 가운데 아래 (DrawMenu). 설정·확인창이 열리면 소개와 조작 안내는 숨긴다
-        glColor3f(0.95f, 0.78f, 0.40f); TextCentered((float)w, h * 0.80f, "미노타우르스의 미궁", GLUT_BITMAP_TIMES_ROMAN_24);
+        // 크기는 높이 720 기준 픽셀 × 배율 k (전체 화면에서도 같은 비율)
+        const float k = Menu::Scale(h), titleS = 76 * k, ty = h * 0.78f;
+        const char* name = "미노타우르스의 미궁";
+        // 금빛 글로우: 같은 제목을 주변으로 조금씩 옮겨 아주 옅게(알파 0.07) 여러 번 겹쳐 그림 → 번진 빛
+        for (int i = 0; i < 12; ++i) {
+            const float a = i * 0.5235988f, r = (i % 2 ? 7.0f : 4.0f) * k;
+            TextRender::Draw(name, w / 2.0f + r * std::cos(a), ty + r * std::sin(a), titleS, 1.0f, 0.62f, 0.20f, 0.07f, 1, true);
+        }
+        TextRender::Draw(name, w / 2.0f + 3 * k, ty - 3 * k, titleS, 0, 0, 0, 0.6f, 1, true);   // 그림자
+        TextRender::Draw(name, w / 2.0f, ty, titleS, 0.98f, 0.82f, 0.46f, 1, 1, true);
         if (screen == Screen::Title) {
-            glColor3f(0.85f, 0.85f, 0.85f);
-            TextCentered((float)w, h * 0.69f, "미궁에 숨은 유물 네 개를 찾아 미노타우르스에게 가져가세요.\n아리아드네의 실타래가 출구로 안내합니다.");
-            glColor3f(0.75f, 0.75f, 0.75f);
-            TextCentered((float)w, 46, "WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절\nE 대화 / 유물 줍기 / 건네기   ·   F5 저장   ·   F9 불러오기   ·   Esc 일시정지", GLUT_BITMAP_HELVETICA_12);
+            const float bodyS = 26 * k;
+            TextRender::Draw("미궁에 숨은 유물 네 개를 찾아 미노타우르스에게 가져가세요.", w / 2.0f, h * 0.69f, bodyS, 0.86f, 0.84f, 0.80f, 1, 1);
+            TextRender::Draw("아리아드네의 실타래가 출구로 안내합니다.", w / 2.0f, h * 0.69f - bodyS * 1.45f, bodyS, 0.86f, 0.84f, 0.80f, 1, 1);
+            const float footS = 18 * k;
+            TextRender::Draw("WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절", w / 2.0f, 22 * k + footS * 1.5f, footS, 0.72f, 0.72f, 0.72f, 1, 1);
+            TextRender::Draw("E 대화 / 유물 줍기 / 건네기   ·   F5 저장   ·   F9 불러오기   ·   Esc 일시정지", w / 2.0f, 22 * k, footS, 0.72f, 0.72f, 0.72f, 1, 1);
         }
     } else if (state == State::Play) {
         // 조준점: 작은 점 (그림자 + 흰 점)
         glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glColor4f(0, 0, 0, 0.5f); Hud::Disc(w / 2.f, h / 2.f, 3.5f, 12);
-        glColor4f(1, 1, 1, 0.85f); Hud::Disc(w / 2.f, h / 2.f, 2.0f, 12);
-        // 왼쪽 위 유물 패널, 오른쪽 위 미니맵
+        glColor4f(0, 0, 0, 0.5f); Hud::Disc(w / 2.f, h / 2.f, 4.0f * Hud::K(), 12);
+        glColor4f(1, 1, 1, 0.85f); Hud::Disc(w / 2.f, h / 2.f, 2.3f * Hud::K(), 12);
+        // 왼쪽 가운데 유물 패널(+ 왼쪽 위 목표 띠), 오른쪽 위 미니맵
         DrawRelicPanel(w, h);
         DrawMinimap(w, h);
         // 상호작용 안내: 키 배지 + 설명 (화면 아래쪽 1/3 지점)
@@ -687,8 +700,8 @@ void Game::DrawHud(int w, int h)
 // 변환 (2D 모델뷰): 원 중심으로 이동 → yaw만큼 회전 → 크기(월드 1 = s 픽셀, z는 화면 아래가 +라서 −s) → 플레이어 위치를 원점으로
 // 원 밖으로 나가는 칸은 스텐실 버퍼로 자른다: 먼저 원을 스텐실에 1로 그리고, 지도는 스텐실이 1인 곳에만 그린다.
 namespace {
-const float kMapRange = 4.2f;      // 보이는 반지름 (월드 단위, 한 칸 = 2) → 주변 약 2칸
-const float kMapPixels = 56.0f;    // 화면에서 원의 반지름 (픽셀)
+const float kMapRange = 8.0f;      // 보이는 반지름 (월드 단위, 한 칸 = 2) → 주변 약 4칸
+const float kMapPixels = 95.0f;    // 화면에서 원의 반지름 (높이 720 기준 픽셀, Hud::K()를 곱해 쓴다)
 
 void Disc(float cx, float cy, float r, int seg = 48)
 {
@@ -707,20 +720,21 @@ void Ring(float cx, float cy, float r0, float r1, int seg = 48)
 
 void Game::DrawMinimap(int w, int h)
 {
-    const float cx = w - kMapPixels - 20.0f, cy = h - kMapPixels - 20.0f;
-    const float s = kMapPixels / kMapRange;                 // 월드 1 → s 픽셀
+    const float k = Hud::K(), R = kMapPixels * k;           // 화면에서 원의 반지름
+    const float cx = w - R - 24 * k, cy = h - R - 24 * k;
+    const float s = R / kMapRange;                          // 월드 1 → s 픽셀
     GLint stencilBits = 0; glGetIntegerv(GL_STENCIL_BITS, &stencilBits);
 
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColor4f(0.05f, 0.04f, 0.03f, 0.72f);                   // 바탕 (어두운 원)
-    Disc(cx, cy, kMapPixels);
+    Disc(cx, cy, R);
 
     if (stencilBits > 0) {                                   // 1) 원 모양을 스텐실에 새긴다 (색은 안 칠함)
         glClear(GL_STENCIL_BUFFER_BIT);
         glEnable(GL_STENCIL_TEST);
         glStencilFunc(GL_ALWAYS, 1, 0xFF); glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        Disc(cx, cy, kMapPixels - 2);
+        Disc(cx, cy, R - 2 * k);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glStencilFunc(GL_EQUAL, 1, 0xFF); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);   // 2) 원 안에만 그린다
     }
@@ -730,7 +744,7 @@ void Game::DrawMinimap(int w, int h)
     glRotatef(player.yaw, 0, 0, 1);
     glScalef(s, -s, 1);
     glTranslatef(-player.x, -player.z, 0);
-    glLineWidth(2.0f);
+    glLineWidth(std::max(1.5f, 2.0f * k));
     int pc, pr; maze.CellOf(player.x, player.z, pc, pr);
     const int reach = (int)std::ceil(kMapRange / maze.cell) + 1;
     for (int r = pr - reach; r <= pr + reach; ++r)
@@ -769,17 +783,17 @@ void Game::DrawMinimap(int w, int h)
     if (stencilBits > 0) glDisable(GL_STENCIL_TEST);
 
     // 3) 테두리, 북쪽 표시, 가운데 플레이어 화살표 (항상 위쪽)
-    glColor4f(0.15f, 0.10f, 0.06f, 0.95f); Ring(cx, cy, kMapPixels - 2, kMapPixels + 4);
-    glColor4f(0.80f, 0.62f, 0.30f, 1.0f);  Ring(cx, cy, kMapPixels + 1, kMapPixels + 3);
+    glColor4f(0.15f, 0.10f, 0.06f, 0.95f); Ring(cx, cy, R - 2 * k, R + 5 * k);
+    glColor4f(0.80f, 0.62f, 0.30f, 1.0f);  Ring(cx, cy, R + 1.5f * k, R + 4 * k);
     {
         // 북쪽(−z)이 화면에서 어디인지: 지도를 yaw만큼 돌렸으므로 북쪽 방향 (0, +1)도 yaw만큼 돈다
         const float a = (90.0f + player.yaw) * 3.14159265f / 180.0f;
-        const float nx = cx + (kMapPixels - 8) * std::cos(a), ny = cy + (kMapPixels - 8) * std::sin(a);
-        glColor4f(0, 0, 0, 0.6f); Disc(nx, ny, 7, 16);
-        TextRender::Draw("N", nx, ny - 5, 11, 0.95f, 0.85f, 0.55f, 1.0f, 1, true);
+        const float nx = cx + (R - 11 * k) * std::cos(a), ny = cy + (R - 11 * k) * std::sin(a);
+        glColor4f(0, 0, 0, 0.6f); Disc(nx, ny, 10 * k, 16);
+        TextRender::Draw("N", nx, ny - 7 * k, 15 * k, 0.95f, 0.85f, 0.55f, 1.0f, 1, true);
     }
     glColor4f(1.0f, 0.9f, 0.55f, 1);
-    glBegin(GL_TRIANGLES); glVertex2f(cx, cy + 7); glVertex2f(cx - 5, cy - 5); glVertex2f(cx + 5, cy - 5); glEnd();
+    glBegin(GL_TRIANGLES); glVertex2f(cx, cy + 9 * k); glVertex2f(cx - 6.5f * k, cy - 6.5f * k); glVertex2f(cx + 6.5f * k, cy - 6.5f * k); glEnd();
     glDisable(GL_BLEND);
 }
 
@@ -889,7 +903,7 @@ bool Game::LoadGame()
     return true;
 }
 
-// ───────────── 유물 패널 (왼쪽 위) ─────────────
+// ───────────── 유물 패널 (왼쪽 가운데, 세로) ─────────────
 // 머리 줄 "유물 n / 4", 원형 슬롯 4개, 아래 띠에 다음 목표.
 // 슬롯에는 실제 SOR 조립 모델을 작은 3D 뷰포트로 천천히 돌려 그린다.
 //   못 찾은 유물: 안개를 "완전히 짙게" 켜서 모든 픽셀을 안개색으로 → 검은 실루엣 (모델 모양 그대로)
@@ -905,39 +919,45 @@ std::string Game::Objective() const
 
 void Game::DrawRelicPanel(int w, int h)
 {
-    const float slotR = 30, gap = 76, pad = 18, headerH = 34, stripH = 30;
-    const float pw = gap * 4 + pad * 2 - (gap - slotR * 2), ph = headerH + slotR * 2 + 22 + stripH;
-    const float px = 18, py = h - 18 - ph;
+    // 다음 목표: 왼쪽 위 작은 띠 (세로 패널은 폭이 좁아 문장이 들어가지 않으므로 따로)
+    {
+        const float K = Hud::K(), ts = 18 * K, tw = TextRender::Width(Objective(), ts);
+        const float bx = 22 * K, bh = ts + 18 * K, by = h - 22 * K - bh;
+        Hud::Panel(bx, by, tw + 32 * K, bh, 0.6f);
+        TextRender::Draw(Objective(), bx + 16 * K, by + 10 * K, ts, 0.95f, 0.90f, 0.78f, 1.0f, 0);
+    }
+    // 유물 패널: 화면 왼쪽 가운데(9시 방향)에 세로로. 크기는 높이 720 기준 픽셀 × 배율 k (0.72배로 화면을 덜 가리게)
+    const float k = Hud::K() * 0.72f;
+    const float slotR = 42 * k, gap = 104 * k, pad = 22 * k, headerH = 70 * k;
+    const float pw = slotR * 2 + pad * 2, ph = pad + headerH + gap * 3 + slotR * 2 + pad;
+    const float px = 22 * Hud::K(), py = (h - ph) / 2;
     Hud::Panel(px, py, pw, ph);
     int found = 0; for (const Item& it : items) if (it.carried || it.delivered) ++found;
-    TextRender::Draw("유물", px + 18, py + ph - 28, 19, 0.92f, 0.80f, 0.55f, 1.0f, 0, true);
-    TextRender::Draw(std::to_string(found) + " / 4", px + pw - 18, py + ph - 30, 24, 1.0f, 0.95f, 0.85f, 1.0f, 2, true);
-    glColor4f(0.80f, 0.62f, 0.32f, 0.5f);                                // 머리 줄 아래 구분선
-    glBegin(GL_LINES); glVertex2f(px + 12, py + ph - headerH - 4); glVertex2f(px + pw - 12, py + ph - headerH - 4); glEnd();
-    // 목표 띠
-    glColor4f(0.0f, 0.0f, 0.0f, 0.45f);
-    glBegin(GL_QUADS); glVertex2f(px + 6, py + 6); glVertex2f(px + pw - 6, py + 6); glVertex2f(px + pw - 6, py + 6 + stripH - 4); glVertex2f(px + 6, py + 6 + stripH - 4); glEnd();
-    TextRender::Draw(Objective(), px + pw / 2, py + 10, 16, 0.95f, 0.90f, 0.78f, 1.0f, 1);
+    TextRender::Draw("유물", px + pw / 2, py + ph - pad - 22 * k, 22 * k, 0.92f, 0.80f, 0.55f, 1.0f, 1, true);
+    TextRender::Draw(std::to_string(found) + " / 4", px + pw / 2, py + ph - pad - 58 * k, 30 * k, 1.0f, 0.95f, 0.85f, 1.0f, 1, true);
+    glColor4f(0.80f, 0.62f, 0.32f, 0.5f);                                // 머리 아래 구분선
+    const float lineY = py + ph - pad - headerH + 2 * k;
+    glBegin(GL_LINES); glVertex2f(px + 12 * k, lineY); glVertex2f(px + pw - 12 * k, lineY); glEnd();
 
-    const float cy = py + stripH + 12 + slotR;
+    const float cx = px + pw / 2, topCy = py + ph - pad - headerH - 8 * k - slotR;
     for (int i = 0; i < 4; ++i) {
         const Item& it = items[i];
-        const float cx = px + pad + slotR + gap * i;
+        const float cy = topCy - gap * i;                                // 위에서 아래로 등불 → 신발 → 눈 → 실타래
         const bool have = it.carried || it.delivered;
         glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glColor4f(have ? 0.16f : 0.035f, have ? 0.12f : 0.03f, have ? 0.08f : 0.025f, 0.92f); Hud::Disc(cx, cy, slotR);
         if (it.delivered) {                                               // 전달: 금색 고리가 은은히 빛남
             const float p = 0.75f + 0.25f * std::sin(time * 2.5f + i);
-            glColor4f(1.0f * p, 0.78f * p, 0.30f * p, 1.0f); Hud::Ring(cx, cy, slotR - 1, slotR + 3);
+            glColor4f(1.0f * p, 0.78f * p, 0.30f * p, 1.0f); Hud::Ring(cx, cy, slotR - k, slotR + 4 * k);
         } else if (it.carried) {
-            glColor4f(0.95f, 0.92f, 0.85f, 0.9f); Hud::Ring(cx, cy, slotR - 1, slotR + 2);
+            glColor4f(0.95f, 0.92f, 0.85f, 0.9f); Hud::Ring(cx, cy, slotR - k, slotR + 2.5f * k);
         } else {
-            glColor4f(0.45f, 0.36f, 0.22f, 0.9f); Hud::Ring(cx, cy, slotR - 1, slotR + 1);
+            glColor4f(0.45f, 0.36f, 0.22f, 0.9f); Hud::Ring(cx, cy, slotR - k, slotR + 1.5f * k);
         }
 
         // 슬롯 안 3D: 뷰포트를 슬롯 크기로, 깊이는 그 사각형만 지운다
         GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
-        const int sx = (int)(cx - slotR + 3), sy = (int)(cy - slotR + 3), ss = (int)(slotR * 2 - 6);
+        const int sx = (int)(cx - slotR + 4 * k), sy = (int)(cy - slotR + 4 * k), ss = (int)(slotR * 2 - 8 * k);
         glViewport(sx, sy, ss, ss);
         glEnable(GL_SCISSOR_TEST); glScissor(sx, sy, ss, ss);
         glClear(GL_DEPTH_BUFFER_BIT);
@@ -957,8 +977,8 @@ void Game::DrawRelicPanel(int w, int h)
         if (it.model.Loaded()) {
             const Vec3& a = it.model.boundsMin; const Vec3& b = it.model.boundsMax;
             const float size = std::max(std::max(b.x - a.x, b.y - a.y), b.z - a.z);
-            const float k = 1.05f / std::max(size, 1e-4f);
-            glScalef(k, k, k);
+            const float fit = 1.05f / std::max(size, 1e-4f);
+            glScalef(fit, fit, fit);
             glTranslatef(-(a.x + b.x) / 2, -(a.y + b.y) / 2, -(a.z + b.z) / 2);
             it.model.DrawOpaque();
             if (have) it.model.DrawTransparent();
@@ -974,8 +994,8 @@ void Game::DrawRelicPanel(int w, int h)
         const float since = time - it.foundAt;
         if (since >= 0 && since < 1.0f) {
             glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            const float r = slotR + since * 22;
-            glColor4f(1.0f, 0.82f, 0.4f, 1.0f - since); Hud::Ring(cx, cy, r, r + 4);
+            const float r = slotR + since * 30 * k;
+            glColor4f(1.0f, 0.82f, 0.4f, 1.0f - since); Hud::Ring(cx, cy, r, r + 5 * k);
             glColor4f(1.0f, 0.9f, 0.6f, 0.5f * (1.0f - since)); Hud::Disc(cx, cy, slotR);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         }
