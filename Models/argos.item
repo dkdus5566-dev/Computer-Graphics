@@ -1,0 +1,206 @@
+# 아르고스의 눈 — docs/items/argos-eye.md 3절 조립표를 옮긴 것
+# 형식은 MazeGame/ItemModel.h 참고. 변환은 적은 순서대로 정점에 적용된다 (설계서의 T·R·S 식을 오른쪽부터)
+#
+# 받침대
+PART argos_base.dat #C7BDA8 1 0.1 0
+PART argos_band.dat #CC993D 1 0.6 0
+PART argos_leg.dat #CC993D 1 0.6 0
+T 0.17 0 0
+REPEAT_Y 0 180 90
+#
+# 큰 눈 (구 중심을 원점으로 → X축 90°로 극점을 정면(+Z)으로 → 눈 중심 높이 0.60)
+PART argos_eyeball.dat #EDE6D6 1 0.6 0
+T 0 -0.27 0
+RX 90
+T 0 0.60 0
+PART argos_iris.dat #148094 1 0.6 0.15
+T 0 -0.27 0
+RX 90
+T 0 0.60 0
+PART argos_pupil.dat #050508 1 0.8 0
+T 0 -0.27 0
+RX 90
+T 0 0.60 0
+#
+# 정면 원형 테, 뒤쪽 반 바퀴 띠 (가로 / 세로)
+PART argos_ring.dat #9E7538 1 0.5 0
+RX 90
+T 0 0.60 0
+PART argos_strap.dat #9E7538 1 0.5 0
+T 0 0.60 0
+PART argos_strap.dat #9E7538 1 0.5 0
+S 1.01 1.01 1.01
+RZ 90
+T 0 0.60 0
+#
+# 작은 눈: 눈알·홍채·동공은 큰 눈 메시를 0.18배로, 금테는 원형 링을 (1.8, 0.8)로 늘여 아몬드 모양
+# 위 / 아래 (정면을 봄)
+PART argos_eyeball.dat #EDE6D6 1 0.6 0
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.93 0.035
+PART argos_iris.dat #148094 1 0.6 0.15
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.93 0.035
+PART argos_pupil.dat #050508 1 0.8 0
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.93 0.035
+PART argos_lid.dat #CC993D 1 0.6 0
+RX 90
+S 1.8 0.8 1
+T 0 0.93 0.035
+PART argos_eyeball.dat #EDE6D6 1 0.6 0
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.27 0.035
+PART argos_iris.dat #148094 1 0.6 0.15
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.27 0.035
+PART argos_pupil.dat #050508 1 0.8 0
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.27 0.035
+PART argos_lid.dat #CC993D 1 0.6 0
+RX 90
+S 1.8 0.8 1
+T 0 0.27 0.035
+# 오른쪽 / 왼쪽 / 뒤: 정면 눈 하나를 Y축으로 90·270·180° 돌려 배치
+PART argos_eyeball.dat #EDE6D6 1 0.6 0
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.60 0.33
+REPEAT_Y 90 270 180
+PART argos_iris.dat #148094 1 0.6 0.15
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.60 0.33
+REPEAT_Y 90 270 180
+PART argos_pupil.dat #050508 1 0.8 0
+T 0 -0.27 0
+S 0.18 0.18 0.18
+RX 90
+T 0 0.60 0.33
+REPEAT_Y 90 270 180
+PART argos_lid.dat #CC993D 1 0.6 0
+RX 90
+S 1.8 0.8 1
+T 0 0.60 0.33
+REPEAT_Y 90 270 180
+#
+# 공작 깃털 7개: 눈 중심 기준 20°씩, 뿌리는 정면 테 속(반지름 0.31). 깃털은 z를 0.2배로 눌러 잎 모양
+PART argos_feather.dat #1F8066 1 0.3 0
+S 1 1 0.2
+S 0.7000 0.7000 0.7000
+T 0 0.31 0
+RZ -60
+T 0 0.60 -0.015
+PART argos_eyeball.dat #1A40B3 1 0.5 0.1
+T 0 -0.27 0
+RX 90
+S 0.12 0.16 0.05
+T 0 0.15 0.006
+S 0.7000 0.7000 0.7000
+T 0 0.31 0
+RZ -60
+T 0 0.60 -0.015
+PART argos_feather.dat #1F8066 1 0.3 0
+S 1 1 0.2
+S 0.7667 0.7667 0.7667
+T 0 0.31 0
+RZ -40
+T 0 0.60 -0.015
+PART argos_eyeball.dat #1A40B3 1 0.5 0.1
+T 0 -0.27 0
+RX 90
+S 0.12 0.16 0.05
+T 0 0.15 0.006
+S 0.7667 0.7667 0.7667
+T 0 0.31 0
+RZ -40
+T 0 0.60 -0.015
+PART argos_feather.dat #1F8066 1 0.3 0
+S 1 1 0.2
+S 0.8333 0.8333 0.8333
+T 0 0.31 0
+RZ -20
+T 0 0.60 -0.015
+PART argos_eyeball.dat #1A40B3 1 0.5 0.1
+T 0 -0.27 0
+RX 90
+S 0.12 0.16 0.05
+T 0 0.15 0.006
+S 0.8333 0.8333 0.8333
+T 0 0.31 0
+RZ -20
+T 0 0.60 -0.015
+PART argos_feather.dat #1F8066 1 0.3 0
+S 1 1 0.2
+S 0.9000 0.9000 0.9000
+T 0 0.31 0
+RZ 0
+T 0 0.60 -0.015
+PART argos_eyeball.dat #1A40B3 1 0.5 0.1
+T 0 -0.27 0
+RX 90
+S 0.12 0.16 0.05
+T 0 0.15 0.006
+S 0.9000 0.9000 0.9000
+T 0 0.31 0
+RZ 0
+T 0 0.60 -0.015
+PART argos_feather.dat #1F8066 1 0.3 0
+S 1 1 0.2
+S 0.8333 0.8333 0.8333
+T 0 0.31 0
+RZ 20
+T 0 0.60 -0.015
+PART argos_eyeball.dat #1A40B3 1 0.5 0.1
+T 0 -0.27 0
+RX 90
+S 0.12 0.16 0.05
+T 0 0.15 0.006
+S 0.8333 0.8333 0.8333
+T 0 0.31 0
+RZ 20
+T 0 0.60 -0.015
+PART argos_feather.dat #1F8066 1 0.3 0
+S 1 1 0.2
+S 0.7667 0.7667 0.7667
+T 0 0.31 0
+RZ 40
+T 0 0.60 -0.015
+PART argos_eyeball.dat #1A40B3 1 0.5 0.1
+T 0 -0.27 0
+RX 90
+S 0.12 0.16 0.05
+T 0 0.15 0.006
+S 0.7667 0.7667 0.7667
+T 0 0.31 0
+RZ 40
+T 0 0.60 -0.015
+PART argos_feather.dat #1F8066 1 0.3 0
+S 1 1 0.2
+S 0.7000 0.7000 0.7000
+T 0 0.31 0
+RZ 60
+T 0 0.60 -0.015
+PART argos_eyeball.dat #1A40B3 1 0.5 0.1
+T 0 -0.27 0
+RX 90
+S 0.12 0.16 0.05
+T 0 0.15 0.006
+S 0.7000 0.7000 0.7000
+T 0 0.31 0
+RZ 60
+T 0 0.60 -0.015

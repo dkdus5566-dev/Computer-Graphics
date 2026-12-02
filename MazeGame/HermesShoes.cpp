@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include "Ability.h"
+#include "TextRender.h"
 #include "Game.h"
 
 namespace {
@@ -21,7 +22,7 @@ void OnUnlock(World& w)
     w.player.speed *= kSpeedBonus;
     baseFov = w.player.fov;
     dashLeft = cooldown = 0;
-    w.game.ShowMessage("The Minotaur mends Hermes' Sandals.\nYou move faster. Press Shift to dash over the spike pits.", 6.0f);
+    w.game.ShowMessage("헤르메스의 신발이 힘을 되찾아 발걸음이 빨라졌습니다.\n가시 구덩이 앞에서 Shift를 눌러 건너편까지 돌진하세요.", 6.0f);
 }
 
 void OnSpecial(World& w, int key)
@@ -60,8 +61,7 @@ void DrawHud(World&, int w, int)
     glRectf(x, y, x + width, y + height);
     if (fill >= 1.0f) glColor3f(1.0f, 0.85f, 0.4f); else glColor3f(0.6f, 0.5f, 0.3f);
     glRectf(x, y, x + width * fill, y + height);
-    glRasterPos2f(x, y + 18);
-    glutBitmapString(GLUT_BITMAP_HELVETICA_12, (const unsigned char*)(fill >= 1.0f ? "DASH [Shift] ready" : "DASH recharging"));
+    TextRender::Draw(fill >= 1.0f ? "[Shift] 돌진 가능" : "돌진 충전 중", x, y + 18, 16, 1.0f, 0.9f, 0.7f);
 }
 
 bool registered = RegisterAbility({ 'H', OnUnlock, Update, nullptr, OnSpecial, nullptr, DrawHud });

@@ -1,8 +1,10 @@
 ﻿#include "Game.h"
+#include "TextRender.h"
 #include <GL/freeglut.h>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <cstdio>
 
 // ───────────── 능력 등록 ─────────────
@@ -20,25 +22,29 @@ const float kPedScale = 1.06f;      // 가로 크기 → 아래 한 변의 절�
 const float kPedHalf = 0.44f * kPedScale / 1.41421356f;
 const float kBarsRange = 2.4f;       // 창살 칸 중심에서 이 거리 안이면 미노타우르스와 대화·전달 (앞 칸 가운데 = 2.0)
 
+// 글자 크기: 예전 GLUT 글꼴 이름을 그대로 크기 표시로 쓴다 (Noto Serif KR로 그린다, TextRender.h)
+float SizeOf(void* font) { return font == GLUT_BITMAP_TIMES_ROMAN_24 ? 40.0f : font == GLUT_BITMAP_HELVETICA_12 ? 16.0f : 22.0f; }
+
+// 지금 glColor 색으로 (x, y)에 글자를 그린다. 큰 제목(TIMES_ROMAN_24)은 굵게
 void Text(float x, float y, const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
 {
-    glRasterPos2f(std::max(x, 10.0f), y);   // 시작점이 화면 밖이면 글자 전체가 안 그려지므로 왼쪽 끝에 맞춘다
-    glutBitmapString(font, (const unsigned char*)s.c_str());
+    GLfloat c[4]; glGetFloatv(GL_CURRENT_COLOR, c);
+    TextRender::Draw(s, std::max(x, 10.0f), y, SizeOf(font), c[0], c[1], c[2], c[3], 0, font == GLUT_BITMAP_TIMES_ROMAN_24);
+}
+float TextWidth(const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
+{
+    return TextRender::Width(s, SizeOf(font), font == GLUT_BITMAP_TIMES_ROMAN_24);
 }
 // 여러 줄('\n')을 가운데 정렬로 위에서 아래로
-void TextCentered(float w, float y, const std::string& s)
+void TextCentered(float w, float y, const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
 {
     size_t start = 0;
     while (start <= s.size()) {
         size_t end = s.find('\n', start); if (end == std::string::npos) end = s.size();
         std::string line = s.substr(start, end - start);
-        Text((w - glutBitmapLength(GLUT_BITMAP_HELVETICA_18, (const unsigned char*)line.c_str())) / 2, y, line);
-        y -= 24; start = end + 1;
+        Text((w - TextWidth(line, font)) / 2, y, line, font);
+        y -= SizeOf(font) * 1.4f; start = end + 1;
     }
-}
-float TextWidth(const std::string& s, void* font = GLUT_BITMAP_HELVETICA_18)
-{
-    return (float)glutBitmapLength(font, (const unsigned char*)s.c_str());
 }
 }
 
@@ -47,6 +53,8 @@ bool Game::Init()
     if (!maze.Load("Maps/maze.txt")) return false;
     maze.Build();
     for (Item& it : items) it.model.Load(it.file);   // 없으면 임시 구로 그린다
+    TextRender::Init();                              // Noto Serif KR (Fonts/)
+    opening.Load("Story/opening.txt");               // 없으면 오프닝 없이 바로 시작
     if (!LoadMesh("Models/pedestal.dat", pedestal)) printf("단상 모델 없음: Models/pedestal.dat (단상 없이 진행)\n");
     Reset();
     return true;
@@ -98,8 +106,16 @@ void Game::KeyDown(unsigned char key)
     key = (unsigned char)std::tolower(key);
     keys[key] = true;
     if (state == State::Title) {
-        if (key == 13 || key == ' ') { Reset(); state = State::Play; mouseCentered = false; glutSetCursor(GLUT_CURSOR_NONE); }
+        if (key == 13 || key == ' ') {
+            if (opening.Loaded()) { state = State::Prologue; opening.Start(); }
+            else BeginPlay();
+        }
         if (key == 27) quit = true;
+        return;
+    }
+    if (state == State::Prologue) {          // 오프닝: Space/Enter 다음 자막, Esc 건너뛰기
+        if (key == 13 || key == ' ') opening.Next();
+        if (key == 27) opening.Skip();
         return;
     }
     if (state == State::Clear) {
@@ -143,9 +159,9 @@ void Game::Interact()
     if (NearBars()) {
         if (!metMinotaur) {
             metMinotaur = true;
-            ShowMessage("\"I am no monster, only a prisoner of this labyrinth.\n"
-                        "The relics hidden here are broken. Bring them to me and I will mend them.\n"
-                        "Their power will open the ways that are closed to you.\"", 7.0f);
+            ShowMessage("“겁낼 것 없다. 나도 이 미궁에 갇힌 몸이야.\n"
+                        "미궁 어딘가에 망가진 유물들이 있다. 찾아오면 내가 고쳐 주마.\n"
+                        "유물의 힘을 되찾으면, 막혀 있던 길도 지나갈 수 있을 게다.”", 7.0f);
             return;
         }
         bool any = false;
@@ -154,11 +170,11 @@ void Game::Interact()
             if (!it.carried) continue;
             it.carried = false; it.delivered = true; any = true;
             // 기본 메시지를 먼저 띄우고, 능력 코드(onUnlock)가 자기 메시지로 바꿀 수 있게 한다
-            ShowMessage(std::string("The Minotaur mends the ") + it.name + ". A new power awakens.");
-            if (it.letter == 'T') { maze.exitOpen = true; ShowMessage("Ariadne's Thread shows the way. The exit is open!"); }
+            ShowMessage(std::string(it.name) + " 수리 완료! 이제 유물의 힘을 쓸 수 있습니다.");
+            if (it.letter == 'T') { maze.exitOpen = true; ShowMessage("출구가 열렸습니다. 바닥의 붉은 실을 따라가세요."); }
             for (const Ability& a : RegisteredAbilities()) if (a.item == it.letter && a.onUnlock) a.onUnlock(w);
         }
-        if (!any) ShowMessage("\"Bring me the relics. I will mend them.\"");
+        if (!any) ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
         return;
     }
     // 2) 가까운 아이템 줍기
@@ -166,17 +182,30 @@ void Game::Interact()
         if (!it.onMap || it.carried || it.delivered) continue;
         if (std::hypot(player.x - it.x, player.z - it.z) < kPickRange) {
             it.carried = true;
-            ShowMessage(std::string("You picked up the ") + it.name + ". Bring it to the Minotaur.");
+            ShowMessage(std::string("유물 발견 · ") + it.name + "\n창살 앞으로 돌아가 미노타우르스에게 건네세요.");
             return;
         }
     }
 }
 
 // ───────────── 갱신 ─────────────
+void Game::BeginPlay()
+{
+    Reset();
+    state = State::Play;
+    mouseCentered = false;
+    glutSetCursor(GLUT_CURSOR_NONE);
+}
+
 void Game::Update(float dt)
 {
     lastDt = dt;
     if (messageTime > 0) messageTime -= dt;
+    if (state == State::Prologue) {
+        opening.Update(dt);
+        if (!opening.Running()) BeginPlay();
+        return;
+    }
     if (state != State::Play) return;
     time += dt;
 
@@ -223,7 +252,7 @@ void Game::KeepSafe()
     maze.hiddenOpen = hidden; maze.pitsPassable = pits;
     if (strictOk) { safeX = player.x; safeZ = player.z; return; }
     if (maze.Collides(player.x, player.z, player.radius)) {
-        ShowMessage(maze.InPit(player.x, player.z) ? "The spikes! You stagger back." : "The illusion closes around you. You stumble back.");
+        ShowMessage(maze.InPit(player.x, player.z) ? "발밑에 가시가 솟아 뒤로 물러났습니다." : "투시가 풀려 벽 너머로 지나갈 수 없습니다. 안전한 곳으로 물러났습니다.");
         player.x = safeX; player.z = safeZ;
     }
 }
@@ -330,6 +359,7 @@ void Game::DrawMinotaur() const
 
 void Game::Draw(int w, int h)
 {
+    if (state == State::Prologue) { opening.Draw(w, h); return; }
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (state == State::Play) {
@@ -399,35 +429,140 @@ void Game::DrawHud(int w, int h)
     glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
 
     if (state == State::Title) {
-        const std::string t1 = "THE LABYRINTH OF THE MINOTAUR", t2 = "Press Enter to begin   /   Esc to quit";
-        const std::string t3 = "Find the four relics and bring them to the Minotaur. Ariadne's Thread opens the exit.";
-        glColor3f(0.95f, 0.78f, 0.40f); Text((w - TextWidth(t1, GLUT_BITMAP_TIMES_ROMAN_24)) / 2, h * 0.6f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
-        glColor3f(0.85f, 0.85f, 0.85f); Text((w - TextWidth(t3)) / 2, h * 0.5f, t3);
-        glColor3f(1, 1, 1); Text((w - TextWidth(t2)) / 2, h * 0.4f, t2);
-        Text(20, 20, "W A S D / arrows: move   mouse: look   E: pick up / give   Esc: menu", GLUT_BITMAP_HELVETICA_12);
+        const std::string t1 = "미노타우르스의 미궁", t2 = "Enter로 시작   ·   Esc로 종료";
+        const std::string t3 = "미궁에 숨은 유물 네 개를 찾아 미노타우르스에게 가져가세요.\n아리아드네의 실타래가 출구로 안내합니다.";
+        glColor3f(0.95f, 0.78f, 0.40f); TextCentered((float)w, h * 0.65f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
+        glColor3f(0.85f, 0.85f, 0.85f); TextCentered((float)w, h * 0.53f, t3);
+        glColor3f(1, 1, 1); TextCentered((float)w, h * 0.36f, t2);
+        TextCentered((float)w, 46, "WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절\nE 대화 / 유물 줍기 / 건네기   ·   Esc 시작 화면", GLUT_BITMAP_HELVETICA_12);
     } else if (state == State::Clear) {
-        const std::string t1 = "YOU ESCAPED THE LABYRINTH", t2 = "Press Enter to return to the title";
-        glColor3f(1.0f, 0.9f, 0.5f); Text((w - TextWidth(t1, GLUT_BITMAP_TIMES_ROMAN_24)) / 2, h * 0.55f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
-        glColor3f(1, 1, 1); Text((w - TextWidth(t2)) / 2, h * 0.45f, t2);
+        const std::string t1 = "미궁을 탈출했습니다!", t2 = "Enter를 누르면 시작 화면으로 돌아갑니다";
+        glColor3f(1.0f, 0.9f, 0.5f); TextCentered((float)w, h * 0.55f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
+        glColor3f(1, 1, 1); TextCentered((float)w, h * 0.45f, t2);
     } else {
         // 조준점
         glColor3f(1, 1, 1);
         glBegin(GL_LINES); glVertex2f(w / 2.f - 7, h / 2.f); glVertex2f(w / 2.f + 7, h / 2.f); glVertex2f(w / 2.f, h / 2.f - 7); glVertex2f(w / 2.f, h / 2.f + 7); glEnd();
         // 들고 있는 것 / 해금된 능력
-        std::string carry = "Carrying:", power = "Powers:";
+        std::string carry = "소지한 유물:", power = "되찾은 힘:";
         for (const Item& it : items) { if (it.carried) carry += std::string(" ") + it.name + ","; if (it.delivered) power += std::string(" ") + it.name + ","; }
-        if (carry.back() == ',') carry.pop_back(); else carry += " -";
-        if (power.back() == ',') power.pop_back(); else power += " -";
-        glColor3f(0.95f, 0.85f, 0.6f); Text(20, h - 30.f, carry); Text(20, h - 55.f, power);
+        if (carry.back() == ',') carry.pop_back(); else carry += " 없음";
+        if (power.back() == ',') power.pop_back(); else power += " 없음";
+        glColor3f(0.95f, 0.85f, 0.6f); Text(20, h - 42.f, carry); Text(20, h - 72.f, power);
         // 상호작용 안내
         std::string hint;
-        if (NearBars()) hint = metMinotaur ? "[E] Give relics to the Minotaur" : "[E] Talk to the Minotaur";
+        if (NearBars()) {
+            const bool hasRelic = std::any_of(std::begin(items), std::end(items), [](const Item& it) { return it.carried; });
+            hint = metMinotaur && hasRelic ? "[E] 미노타우르스에게 유물 건네기" : "[E] 미노타우르스와 대화하기";
+        }
         for (const Item& it : items)
-            if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string("[E] Pick up the ") + it.name;
-        if (!hint.empty()) { glColor3f(1, 1, 1); Text((w - TextWidth(hint)) / 2, h * 0.3f, hint); }
+            if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string("[E] ") + it.name + " 줍기";
+        if (!hint.empty()) { glColor3f(1, 1, 1); TextCentered((float)w, h * 0.3f, hint); }
         if (messageTime > 0) { glColor3f(1.0f, 0.9f, 0.55f); TextCentered((float)w, h * 0.22f, message); }
+        DrawMinimap(w, h);
         World wd = MakeWorld(lastDt);
         for (const Ability& a : RegisteredAbilities()) if (a.drawHud && IsDelivered(a.item)) a.drawHud(wd, w, h);
     }
     glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
+}
+
+// ───────────── 미니맵 ─────────────
+// 오른쪽 위 원 안에 플레이어 주변 반지름 kMapRange만 보여 준다. 바라보는 방향이 항상 위쪽이 되도록 지도를 돌린다.
+// 변환 (2D 모델뷰): 원 중심으로 이동 → yaw만큼 회전 → 크기(월드 1 = s 픽셀, z는 화면 아래가 +라서 −s) → 플레이어 위치를 원점으로
+// 원 밖으로 나가는 칸은 스텐실 버퍼로 자른다: 먼저 원을 스텐실에 1로 그리고, 지도는 스텐실이 1인 곳에만 그린다.
+namespace {
+const float kMapRange = 4.2f;      // 보이는 반지름 (월드 단위, 한 칸 = 2) → 주변 약 2칸
+const float kMapPixels = 56.0f;    // 화면에서 원의 반지름 (픽셀)
+
+void Disc(float cx, float cy, float r, int seg = 48)
+{
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(cx, cy);
+    for (int i = 0; i <= seg; ++i) { float a = i * 6.2831853f / seg; glVertex2f(cx + r * std::cos(a), cy + r * std::sin(a)); }
+    glEnd();
+}
+void Ring(float cx, float cy, float r0, float r1, int seg = 48)
+{
+    glBegin(GL_TRIANGLE_STRIP);
+    for (int i = 0; i <= seg; ++i) { float a = i * 6.2831853f / seg, c = std::cos(a), s = std::sin(a); glVertex2f(cx + r0 * c, cy + r0 * s); glVertex2f(cx + r1 * c, cy + r1 * s); }
+    glEnd();
+}
+}
+
+void Game::DrawMinimap(int w, int h)
+{
+    const float cx = w - kMapPixels - 20.0f, cy = h - kMapPixels - 20.0f;
+    const float s = kMapPixels / kMapRange;                 // 월드 1 → s 픽셀
+    GLint stencilBits = 0; glGetIntegerv(GL_STENCIL_BITS, &stencilBits);
+
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(0.05f, 0.04f, 0.03f, 0.72f);                   // 바탕 (어두운 원)
+    Disc(cx, cy, kMapPixels);
+
+    if (stencilBits > 0) {                                   // 1) 원 모양을 스텐실에 새긴다 (색은 안 칠함)
+        glClear(GL_STENCIL_BUFFER_BIT);
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, 1, 0xFF); glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        Disc(cx, cy, kMapPixels - 2);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glStencilFunc(GL_EQUAL, 1, 0xFF); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);   // 2) 원 안에만 그린다
+    }
+
+    glPushMatrix();
+    glTranslatef(cx, cy, 0);
+    glRotatef(player.yaw, 0, 0, 1);
+    glScalef(s, -s, 1);
+    glTranslatef(-player.x, -player.z, 0);
+    glLineWidth(2.0f);
+    int pc, pr; maze.CellOf(player.x, player.z, pc, pr);
+    const int reach = (int)std::ceil(kMapRange / maze.cell) + 1;
+    for (int r = pr - reach; r <= pr + reach; ++r)
+        for (int c = pc - reach; c <= pc + reach; ++c) {
+            float x, z; maze.CellCenter(c, r, x, z);
+            if (std::hypot(x - player.x, z - player.z) > kMapRange + maze.cell) continue;
+            // 길을 칸으로 칠하지 않고, 벽과 길이 맞닿은 경계선만 그린다 (외곽선 지도)
+            const char ch = maze.At(c, r);
+            const float x0 = c * maze.cell, z0 = r * maze.cell, x1 = x0 + maze.cell, z1 = z0 + maze.cell;
+            auto wallLike = [&](char k) { return k == '#' || k == '%' || k == 'X'; };   // 가짜 벽도 벽처럼 (비밀)
+            if (wallLike(ch)) {
+                if (ch == 'X') { if (maze.exitOpen) glColor4f(1.0f, 0.95f, 0.75f, 1); else glColor4f(0.95f, 0.72f, 0.25f, 1); }   // 출구
+                else glColor4f(0.92f, 0.82f, 0.60f, 0.95f);                                                                     // 벽 경계
+                glBegin(GL_LINES);
+                if (!wallLike(maze.At(c, r - 1))) { glVertex2f(x0, z0); glVertex2f(x1, z0); }   // 북쪽 면
+                if (!wallLike(maze.At(c, r + 1))) { glVertex2f(x0, z1); glVertex2f(x1, z1); }   // 남쪽 면
+                if (!wallLike(maze.At(c - 1, r))) { glVertex2f(x0, z0); glVertex2f(x0, z1); }   // 서쪽 면
+                if (!wallLike(maze.At(c + 1, r))) { glVertex2f(x1, z0); glVertex2f(x1, z1); }   // 동쪽 면
+                glEnd();
+            } else if (ch == '^') {                                                              // 가시 구덩이: 붉은 X
+                glColor4f(0.85f, 0.2f, 0.12f, 0.95f);
+                const float m = 0.45f;
+                glBegin(GL_LINES); glVertex2f(x0 + m, z0 + m); glVertex2f(x1 - m, z1 - m); glVertex2f(x1 - m, z0 + m); glVertex2f(x0 + m, z1 - m); glEnd();
+            } else if (ch == 'B') {                                                              // 창살: 통로를 가로지르는 금색 선
+                glColor4f(0.95f, 0.72f, 0.25f, 1);
+                const bool alongX = !wallLike(maze.At(c, r - 1)) || !wallLike(maze.At(c, r + 1));
+                glBegin(GL_LINES);
+                if (alongX) { glVertex2f(x0, (z0 + z1) / 2); glVertex2f(x1, (z0 + z1) / 2); } else { glVertex2f((x0 + x1) / 2, z0); glVertex2f((x0 + x1) / 2, z1); }
+                glEnd();
+            } else if (ch == 'M') {                                                              // 미노타우르스: 붉은 점
+                glColor4f(0.95f, 0.25f, 0.1f, 1); glPushMatrix(); glTranslatef((x0 + x1) / 2, (z0 + z1) / 2, 0); Disc(0, 0, 0.35f, 16); glPopMatrix();
+            }
+        }
+    glPopMatrix();
+    glLineWidth(1.0f);
+    if (stencilBits > 0) glDisable(GL_STENCIL_TEST);
+
+    // 3) 테두리, 북쪽 표시, 가운데 플레이어 화살표 (항상 위쪽)
+    glColor4f(0.15f, 0.10f, 0.06f, 0.95f); Ring(cx, cy, kMapPixels - 2, kMapPixels + 4);
+    glColor4f(0.80f, 0.62f, 0.30f, 1.0f);  Ring(cx, cy, kMapPixels + 1, kMapPixels + 3);
+    {
+        // 북쪽(−z)이 화면에서 어디인지: 지도를 yaw만큼 돌렸으므로 북쪽 방향 (0, +1)도 yaw만큼 돈다
+        const float a = (90.0f + player.yaw) * 3.14159265f / 180.0f;
+        const float nx = cx + (kMapPixels - 8) * std::cos(a), ny = cy + (kMapPixels - 8) * std::sin(a);
+        glColor4f(0, 0, 0, 0.6f); Disc(nx, ny, 7, 16);
+        TextRender::Draw("N", nx, ny - 5, 11, 0.95f, 0.85f, 0.55f, 1.0f, 1, true);
+    }
+    glColor4f(1.0f, 0.9f, 0.55f, 1);
+    glBegin(GL_TRIANGLES); glVertex2f(cx, cy + 7); glVertex2f(cx - 5, cy - 5); glVertex2f(cx + 5, cy - 5); glEnd();
+    glDisable(GL_BLEND);
 }
