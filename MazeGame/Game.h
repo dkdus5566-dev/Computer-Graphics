@@ -1,10 +1,13 @@
 ﻿#pragma once
 // 게임 진행: 시작 화면 → 미로 탐색(아이템 줍기, 미노타우르스에게 전달, 능력 해금) → 출구로 탈출
+#include <functional>
 #include <string>
+#include <vector>
 #include "Ability.h"
 #include "Cinematic.h"
 #include "ItemModel.h"
 #include "Maze.h"
+#include "Menu.h"
 #include "Mesh.h"
 #include "Player.h"
 
@@ -19,6 +22,7 @@ public:
     void SpecialDown(int key);
     void SpecialUp(int key);
     void MouseMove(int x, int y, int w, int h);
+    void MouseButton(int button, int st, int x, int y, int w, int h);   // 메뉴 클릭
     bool WantsQuit() const { return quit; }
 
     // ── 능력 코드(Ability)가 쓰는 정보 ──
@@ -31,6 +35,7 @@ public:
     bool SaveGame();                     // F5
     bool LoadGame();                     // F9, 시작 화면의 C(이어하기)
     static std::string SavePath();
+    static std::string DataDir();        // %LOCALAPPDATA%\MinotaurLabyrinth (저장·설정 파일 폴더)
     static bool HasSave();
 
     Player player;
@@ -60,6 +65,36 @@ private:
     void DrawMinimap(int w, int h);      // 오른쪽 위 원형 미니맵 (주변 약 2칸만)
     void DrawRelicPanel(int w, int h);   // 왼쪽 위 유물 패널: 못 찾은 유물은 실루엣, 찾으면 원래 색
     std::string Objective() const;       // 유물 패널 아래 띠의 다음 목표 문장
+
+    // ── 메뉴: 시작 화면·일시정지·설정·확인창·탈출 화면 ──
+    // screen이 None이 아니면 메뉴가 입력을 받고, 플레이 중이면 시간이 멈춘다 (일시정지)
+    enum class Screen { None, Title, Pause, Settings, Confirm, Clear };
+    enum class Act { NewGame, Continue, Resume, Save, Load, Settings, ToTitle, Quit,
+                     Sensitivity, InvertY, Fov, Fullscreen, Back, Yes, No };
+    struct MenuItem { Act act; Menu::Entry entry; };
+    std::vector<MenuItem> MenuItems() const;
+    void OpenMenu(Screen s, int selected = 0);
+    void MenuInput(int up, int side, bool activate, bool back);   // up: −1 위/+1 아래, side: −1 왼쪽/+1 오른쪽
+    void Activate(Act a, int side);      // side 0 = Enter, ±1 = 설정 값 바꾸기
+    void Ask(const std::string& text, std::function<void()> yes, Screen back, int backSelected);
+    void Pause();
+    void Resume();
+    void ToTitle();
+    void DrawMenu(int w, int h);
+    Screen screen = Screen::Title;
+    int    selected = 0;
+    Screen settingsBack = Screen::Title; int settingsBackSel = 0;   // 설정에서 돌아갈 메뉴
+    std::string askText; std::function<void()> askYes; Screen askBack = Screen::None; int askBackSel = 0;
+    std::string menuNote;                // 메뉴 위의 짧은 알림 (예: "저장했습니다.")
+    Menu::Layout menuLayout;             // 마지막으로 그린 메뉴 위치 (마우스 판정)
+    float skipArm = 0;                   // 오프닝에서 Esc를 한 번 누른 뒤 남은 시간 (그 안에 또 누르면 건너뛰기)
+
+    // ── 설정: %LOCALAPPDATA%\MinotaurLabyrinth\settings.txt, 다음 실행에도 유지 ──
+    struct Settings { int sensitivity = 5; bool invertY = false; int fov = 70; bool fullscreen = false; } settings;
+    void LoadSettings();
+    void SaveSettings() const;
+    void ApplySettings();                // 플레이어 감도·시야각 (Reset 뒤에도 다시 적용)
+    bool fullscreenNow = false;
 
     State state = State::Title;
     Cinematic opening;                   // 오프닝 시네마틱 (Story/opening.txt)
