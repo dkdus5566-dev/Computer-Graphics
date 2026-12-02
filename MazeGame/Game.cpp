@@ -4,6 +4,7 @@
 #endif
 #include <windows.h>   // CreateDirectoryA (저장 폴더)
 #include "TextRender.h"
+#include "Hud.h"
 #include <GL/freeglut.h>
 #include <algorithm>
 #include <cctype>
@@ -86,6 +87,7 @@ void Game::Reset()
         it.onMap = maze.Find(it.letter, c, r);
         if (it.onMap) maze.CellCenter(c, r, it.x, it.z);
         it.carried = it.delivered = false;
+        it.foundAt = -100;
     }
     time = 0;
     message.clear();
@@ -189,6 +191,7 @@ void Game::Interact()
         if (!it.onMap || it.carried || it.delivered) continue;
         if (std::hypot(player.x - it.x, player.z - it.z) < kPickRange) {
             it.carried = true;
+            it.foundAt = time;
             ShowMessage(std::string("유물 발견 · ") + it.name + "\n창살 앞으로 돌아가 미노타우르스에게 건네세요.");
             return;
         }
@@ -447,26 +450,27 @@ void Game::DrawHud(int w, int h)
         glColor3f(1.0f, 0.9f, 0.5f); TextCentered((float)w, h * 0.55f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
         glColor3f(1, 1, 1); TextCentered((float)w, h * 0.45f, t2);
     } else {
-        // 조준점
-        glColor3f(1, 1, 1);
-        glBegin(GL_LINES); glVertex2f(w / 2.f - 7, h / 2.f); glVertex2f(w / 2.f + 7, h / 2.f); glVertex2f(w / 2.f, h / 2.f - 7); glVertex2f(w / 2.f, h / 2.f + 7); glEnd();
-        // 들고 있는 것 / 해금된 능력
-        std::string carry = "소지한 유물:", power = "되찾은 힘:";
-        for (const Item& it : items) { if (it.carried) carry += std::string(" ") + it.name + ","; if (it.delivered) power += std::string(" ") + it.name + ","; }
-        if (carry.back() == ',') carry.pop_back(); else carry += " 없음";
-        if (power.back() == ',') power.pop_back(); else power += " 없음";
-        glColor3f(0.95f, 0.85f, 0.6f); Text(20, h - 42.f, carry); Text(20, h - 72.f, power);
-        // 상호작용 안내
+        // 조준점: 작은 점 (그림자 + 흰 점)
+        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(0, 0, 0, 0.5f); Hud::Disc(w / 2.f, h / 2.f, 3.5f, 12);
+        glColor4f(1, 1, 1, 0.85f); Hud::Disc(w / 2.f, h / 2.f, 2.0f, 12);
+        // 왼쪽 위 유물 패널, 오른쪽 위 미니맵
+        DrawRelicPanel(w, h);
+        DrawMinimap(w, h);
+        // 상호작용 안내: 키 배지 + 설명 (화면 아래쪽 1/3 지점)
         std::string hint;
         if (NearBars()) {
             const bool hasRelic = std::any_of(std::begin(items), std::end(items), [](const Item& it) { return it.carried; });
-            hint = metMinotaur && hasRelic ? "[E] 미노타우르스에게 유물 건네기" : "[E] 미노타우르스와 대화하기";
+            hint = metMinotaur && hasRelic ? "미노타우르스에게 유물 건네기" : "미노타우르스와 대화하기";
         }
         for (const Item& it : items)
-            if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string("[E] ") + it.name + " 줍기";
-        if (!hint.empty()) { glColor3f(1, 1, 1); TextCentered((float)w, h * 0.3f, hint); }
-        if (messageTime > 0) { glColor3f(1.0f, 0.9f, 0.55f); TextCentered((float)w, h * 0.22f, message); }
-        DrawMinimap(w, h);
+            if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string(it.name) + " 줍기";
+        if (!hint.empty()) Hud::KeyHint(w / 2.f, h * 0.30f, "E", hint);
+        // 메시지·대사: 아래 가운데 대화창. 따옴표로 시작하면 미노타우르스의 말
+        if (messageTime > 0) {
+            const bool speech = message.rfind("\"", 0) == 0 || message.rfind("“", 0) == 0;
+            Hud::Dialog(w, h, speech ? "미노타우르스" : "", message, std::min(1.0f, messageTime / 0.4f));
+        }
         World wd = MakeWorld(lastDt);
         for (const Ability& a : RegisteredAbilities()) if (a.drawHud && IsDelivered(a.item)) a.drawHud(wd, w, h);
     }
@@ -640,4 +644,97 @@ bool Game::LoadGame()
     glutSetCursor(GLUT_CURSOR_NONE);
     ShowMessage("저장한 곳에서 이어서 합니다.");
     return true;
+}
+
+// ───────────── 유물 패널 (왼쪽 위) ─────────────
+// 머리 줄 "유물 n / 4", 원형 슬롯 4개, 아래 띠에 다음 목표.
+// 슬롯에는 실제 SOR 조립 모델을 작은 3D 뷰포트로 천천히 돌려 그린다.
+//   못 찾은 유물: 안개를 "완전히 짙게" 켜서 모든 픽셀을 안개색으로 → 검은 실루엣 (모델 모양 그대로)
+//   찾은 유물(들고 있음): 원래 색 / 전달한 유물: 원래 색 + 금색 고리
+std::string Game::Objective() const
+{
+    if (maze.exitOpen) return "붉은 실을 따라 출구로 가라";
+    if (!metMinotaur) return "창살 너머의 존재를 찾아 말을 걸어라";
+    for (const Item& it : items) if (it.carried) return "유물을 미노타우르스에게 가져가라";
+    for (const Item& it : items) if (!it.delivered) return std::string(it.name) + "을(를) 찾아라";
+    return "출구로 가라";
+}
+
+void Game::DrawRelicPanel(int w, int h)
+{
+    const float slotR = 30, gap = 76, pad = 18, headerH = 34, stripH = 30;
+    const float pw = gap * 4 + pad * 2 - (gap - slotR * 2), ph = headerH + slotR * 2 + 22 + stripH;
+    const float px = 18, py = h - 18 - ph;
+    Hud::Panel(px, py, pw, ph);
+    int found = 0; for (const Item& it : items) if (it.carried || it.delivered) ++found;
+    TextRender::Draw("유물", px + 18, py + ph - 28, 19, 0.92f, 0.80f, 0.55f, 1.0f, 0, true);
+    TextRender::Draw(std::to_string(found) + " / 4", px + pw - 18, py + ph - 30, 24, 1.0f, 0.95f, 0.85f, 1.0f, 2, true);
+    glColor4f(0.80f, 0.62f, 0.32f, 0.5f);                                // 머리 줄 아래 구분선
+    glBegin(GL_LINES); glVertex2f(px + 12, py + ph - headerH - 4); glVertex2f(px + pw - 12, py + ph - headerH - 4); glEnd();
+    // 목표 띠
+    glColor4f(0.0f, 0.0f, 0.0f, 0.45f);
+    glBegin(GL_QUADS); glVertex2f(px + 6, py + 6); glVertex2f(px + pw - 6, py + 6); glVertex2f(px + pw - 6, py + 6 + stripH - 4); glVertex2f(px + 6, py + 6 + stripH - 4); glEnd();
+    TextRender::Draw(Objective(), px + pw / 2, py + 10, 16, 0.95f, 0.90f, 0.78f, 1.0f, 1);
+
+    const float cy = py + stripH + 12 + slotR;
+    for (int i = 0; i < 4; ++i) {
+        const Item& it = items[i];
+        const float cx = px + pad + slotR + gap * i;
+        const bool have = it.carried || it.delivered;
+        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(have ? 0.16f : 0.035f, have ? 0.12f : 0.03f, have ? 0.08f : 0.025f, 0.92f); Hud::Disc(cx, cy, slotR);
+        if (it.delivered) {                                               // 전달: 금색 고리가 은은히 빛남
+            const float p = 0.75f + 0.25f * std::sin(time * 2.5f + i);
+            glColor4f(1.0f * p, 0.78f * p, 0.30f * p, 1.0f); Hud::Ring(cx, cy, slotR - 1, slotR + 3);
+        } else if (it.carried) {
+            glColor4f(0.95f, 0.92f, 0.85f, 0.9f); Hud::Ring(cx, cy, slotR - 1, slotR + 2);
+        } else {
+            glColor4f(0.45f, 0.36f, 0.22f, 0.9f); Hud::Ring(cx, cy, slotR - 1, slotR + 1);
+        }
+
+        // 슬롯 안 3D: 뷰포트를 슬롯 크기로, 깊이는 그 사각형만 지운다
+        GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+        const int sx = (int)(cx - slotR + 3), sy = (int)(cy - slotR + 3), ss = (int)(slotR * 2 - 6);
+        glViewport(sx, sy, ss, ss);
+        glEnable(GL_SCISSOR_TEST); glScissor(sx, sy, ss, ss);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluPerspective(30, 1, 0.1, 20);
+        glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+        GLfloat lp[] = { 0.4f, 0.6f, 1.0f, 0 }, ld[] = { 1, 0.95f, 0.85f, 1 };   // 슬롯 전용 방향광 (카메라 기준)
+        glLightfv(GL_LIGHT0, GL_POSITION, lp); glLightfv(GL_LIGHT0, GL_DIFFUSE, ld);
+        glLightf(GL_LIGHT0, GL_CONSTANT_ATTENUATION, 1); glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, 0); glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, 0);
+        glDisable(GL_LIGHT1);
+        gluLookAt(0, 0.35, 2.6, 0, 0, 0, 0, 1, 0);
+        glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
+        if (!have) {                                                      // 실루엣: 완전히 짙은 안개 → 모든 픽셀이 안개색
+            GLfloat fc[] = { 0.20f, 0.16f, 0.12f, 1 };                  // 어두운 슬롯 위에서 모양이 보이는 흑갈색
+            glEnable(GL_FOG); glFogi(GL_FOG_MODE, GL_LINEAR); glFogfv(GL_FOG_COLOR, fc); glFogf(GL_FOG_START, -2); glFogf(GL_FOG_END, -1);
+        }
+        glRotatef(have ? time * 35.0f : 25.0f, 0, 1, 0);                  // 찾은 유물만 천천히 돈다
+        if (it.model.Loaded()) {
+            const Vec3& a = it.model.boundsMin; const Vec3& b = it.model.boundsMax;
+            const float size = std::max(std::max(b.x - a.x, b.y - a.y), b.z - a.z);
+            const float k = 1.05f / std::max(size, 1e-4f);
+            glScalef(k, k, k);
+            glTranslatef(-(a.x + b.x) / 2, -(a.y + b.y) / 2, -(a.z + b.z) / 2);
+            it.model.DrawOpaque();
+            if (have) it.model.DrawTransparent();
+        } else {
+            glColor3fv(it.color); glutSolidSphere(0.35, 20, 14);
+        }
+        glDisable(GL_FOG); glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
+        glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(vp[0], vp[1], vp[2], vp[3]);
+        glFrontFace(GL_CCW);
+        // 획득 연출: 주운 뒤 1초 동안 금빛 고리가 슬롯 밖으로 퍼지며 사라진다
+        const float since = time - it.foundAt;
+        if (since >= 0 && since < 1.0f) {
+            glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            const float r = slotR + since * 22;
+            glColor4f(1.0f, 0.82f, 0.4f, 1.0f - since); Hud::Ring(cx, cy, r, r + 4);
+            glColor4f(1.0f, 0.9f, 0.6f, 0.5f * (1.0f - since)); Hud::Disc(cx, cy, slotR);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+    }
 }
