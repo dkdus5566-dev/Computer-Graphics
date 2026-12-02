@@ -1,4 +1,8 @@
 ﻿#include "Game.h"
+#ifndef NOMINMAX
+#define NOMINMAX       // windows.h의 min/max 매크로가 std::min/std::max를 가리지 않게
+#endif
+#include <windows.h>   // CreateDirectoryA (저장 폴더)
 #include "TextRender.h"
 #include <GL/freeglut.h>
 #include <algorithm>
@@ -110,6 +114,7 @@ void Game::KeyDown(unsigned char key)
             if (opening.Loaded()) { state = State::Prologue; opening.Start(); }
             else BeginPlay();
         }
+        if (key == 'c' && HasSave()) LoadGame();             // 이어하기: 오프닝 없이 저장한 곳에서
         if (key == 27) quit = true;
         return;
     }
@@ -134,6 +139,8 @@ void Game::SpecialDown(int key)
 {
     if (key >= 0 && key < 512) special[key] = true;
     if (state != State::Play) return;
+    if (key == GLUT_KEY_F5) { SaveGame(); return; }
+    if (key == GLUT_KEY_F9) { LoadGame(); return; }
     World w = MakeWorld(0);
     for (const Ability& a : RegisteredAbilities()) if (a.onSpecial && IsDelivered(a.item)) a.onSpecial(w, key);
 }
@@ -429,12 +436,12 @@ void Game::DrawHud(int w, int h)
     glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
 
     if (state == State::Title) {
-        const std::string t1 = "미노타우르스의 미궁", t2 = "Enter로 시작   ·   Esc로 종료";
+        const std::string t1 = "미노타우르스의 미궁", t2 = HasSave() ? "Enter 새로 시작   ·   C 이어하기   ·   Esc 종료" : "Enter로 시작   ·   Esc로 종료";
         const std::string t3 = "미궁에 숨은 유물 네 개를 찾아 미노타우르스에게 가져가세요.\n아리아드네의 실타래가 출구로 안내합니다.";
         glColor3f(0.95f, 0.78f, 0.40f); TextCentered((float)w, h * 0.65f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
         glColor3f(0.85f, 0.85f, 0.85f); TextCentered((float)w, h * 0.53f, t3);
         glColor3f(1, 1, 1); TextCentered((float)w, h * 0.36f, t2);
-        TextCentered((float)w, 46, "WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절\nE 대화 / 유물 줍기 / 건네기   ·   Esc 시작 화면", GLUT_BITMAP_HELVETICA_12);
+        TextCentered((float)w, 46, "WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절\nE 대화 / 유물 줍기 / 건네기   ·   F5 저장   ·   F9 불러오기   ·   Esc 시작 화면", GLUT_BITMAP_HELVETICA_12);
     } else if (state == State::Clear) {
         const std::string t1 = "미궁을 탈출했습니다!", t2 = "Enter를 누르면 시작 화면으로 돌아갑니다";
         glColor3f(1.0f, 0.9f, 0.5f); TextCentered((float)w, h * 0.55f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
@@ -565,4 +572,72 @@ void Game::DrawMinimap(int w, int h)
     glColor4f(1.0f, 0.9f, 0.55f, 1);
     glBegin(GL_TRIANGLES); glVertex2f(cx, cy + 7); glVertex2f(cx - 5, cy - 5); glVertex2f(cx + 5, cy - 5); glEnd();
     glDisable(GL_BLEND);
+}
+
+// ───────────── 저장·불러오기 ─────────────
+// 텍스트 파일 한 개. 줄마다 "이름 값". 버전이 다르거나 읽을 수 없는 줄은 무시한다.
+//   version 1 / player x z yaw pitch / met 0|1 / item L carried delivered ...
+// 위치는 마지막으로 안전했던 곳(safeX, safeZ)을 저장한다 → 대쉬 중 구덩이 위에서 저장해도 안전한 곳에서 시작
+std::string Game::SavePath()
+{
+    const char* base = std::getenv("LOCALAPPDATA");
+    std::string dir = base ? std::string(base) + "\\MinotaurLabyrinth" : std::string("Saves");
+    CreateDirectoryA(dir.c_str(), nullptr);                  // 이미 있으면 아무 일도 하지 않는다
+    return dir + "\\save.txt";
+}
+
+bool Game::HasSave()
+{
+    FILE* f = std::fopen(SavePath().c_str(), "r");
+    if (!f) return false;
+    std::fclose(f);
+    return true;
+}
+
+bool Game::SaveGame()
+{
+    FILE* f = std::fopen(SavePath().c_str(), "w");
+    if (!f) { ShowMessage("저장하지 못했습니다."); return false; }
+    std::fprintf(f, "version 1\n");
+    std::fprintf(f, "player %.4f %.4f %.3f %.3f\n", safeX, safeZ, player.yaw, player.pitch);
+    std::fprintf(f, "met %d\n", metMinotaur ? 1 : 0);
+    for (const Item& it : items) std::fprintf(f, "item %c %d %d\n", it.letter, it.carried ? 1 : 0, it.delivered ? 1 : 0);
+    std::fclose(f);
+    ShowMessage("저장했습니다.  (F9 불러오기)");
+    return true;
+}
+
+bool Game::LoadGame()
+{
+    FILE* f = std::fopen(SavePath().c_str(), "r");
+    if (!f) { ShowMessage("저장된 게임이 없습니다."); return false; }
+    Reset();                                                 // 처음 상태에서 저장 내용을 덮어쓴다
+    char word[32]; int version = 0;
+    while (std::fscanf(f, "%31s", word) == 1) {
+        const std::string k = word;
+        if (k == "version") std::fscanf(f, "%d", &version);
+        else if (k == "player") std::fscanf(f, "%f %f %f %f", &player.x, &player.z, &player.yaw, &player.pitch);
+        else if (k == "met") { int m = 0; std::fscanf(f, "%d", &m); metMinotaur = m != 0; }
+        else if (k == "item") {
+            char letter = 0; int carried = 0, delivered = 0;
+            std::fscanf(f, " %c %d %d", &letter, &carried, &delivered);
+            for (Item& it : items) if (it.letter == letter) { it.carried = carried != 0; it.delivered = delivered != 0; }
+        }
+    }
+    std::fclose(f);
+    if (version != 1 || maze.Collides(player.x, player.z, player.radius)) {   // 지도가 바뀌어 벽 안이면 시작 위치로
+        int c, r; if (maze.Find('S', c, r)) maze.CellCenter(c, r, player.x, player.z);
+    }
+    safeX = player.x; safeZ = player.z;
+    // 전달했던 유물의 능력을 다시 적용한다 (등불 시야, 신발 속도 …). 출구는 실타래를 전달했으면 열린다
+    maze.exitOpen = IsDelivered('T');
+    World w = MakeWorld(0);
+    for (const Item& it : items)
+        if (it.delivered)
+            for (const Ability& a : RegisteredAbilities()) if (a.item == it.letter && a.onUnlock) a.onUnlock(w);
+    state = State::Play;
+    mouseCentered = false;
+    glutSetCursor(GLUT_CURSOR_NONE);
+    ShowMessage("저장한 곳에서 이어서 합니다.");
+    return true;
 }
