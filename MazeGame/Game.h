@@ -27,6 +27,12 @@ public:
     bool IsDelivered(char item) const;                       // 미노타우르스에게 전달했는가 (= 능력 해금)
     void ShowMessage(const std::string& text, float seconds = 3.0f);
 
+    // 저장·불러오기: %LOCALAPPDATA%\MinotaurLabyrinth\save.txt (저장소 밖이라 커밋되지 않는다)
+    bool SaveGame();                     // F5
+    bool LoadGame();                     // F9, 시작 화면의 C(이어하기)
+    static std::string SavePath();
+    static bool HasSave();
+
     Player player;
     Maze   maze;
     float  viewDistance = 7.0f;          // 가시거리 (등불 능력이 늘린다)
