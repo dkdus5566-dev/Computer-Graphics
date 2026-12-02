@@ -12,7 +12,8 @@ public:
     float mouseSensitivity = 0.12f; // 마우스 1픽셀당 회전 각도 (도)
     float speedMultiplier = 1.0f;   // 능력(대쉬 등)이 바꾸는 배율
     float turnSpeed = 110.0f;       // 방향키 회전 속도 (도/초)
-    float fov = 70.0f;              // 세로 시야각 (Projection)
+    float fov = 70.0f;              // 세로 시야각 (Projection). 능력이 잠깐 바꾸고 fovBase로 되돌린다
+    float fovBase = 70.0f;          // 설정에서 고른 기본 시야각
 
     // 앞쪽 방향 (바닥 평면, 단위 벡터)
     void Forward(float& dx, float& dz) const;

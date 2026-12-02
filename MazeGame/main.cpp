@@ -28,6 +28,7 @@ static void KeyboardUp(unsigned char k, int, int) { game.KeyUp(k); }
 static void Special(int k, int, int)              { game.SpecialDown(k); }
 static void SpecialUp(int k, int, int)            { game.SpecialUp(k); }
 static void Motion(int x, int y)                  { game.MouseMove(x, y, winW, winH); }
+static void Mouse(int b, int s, int x, int y)     { game.MouseButton(b, s, x, y, winW, winH); if (game.WantsQuit()) glutLeaveMainLoop(); }
 
 int main(int argc, char** argv)
 {
@@ -66,6 +67,7 @@ int main(int argc, char** argv)
     glutSpecialUpFunc(SpecialUp);
     glutPassiveMotionFunc(Motion);
     glutMotionFunc(Motion);
+    glutMouseFunc(Mouse);
     lastTime = glutGet(GLUT_ELAPSED_TIME);
     glutMainLoop();
     return 0;

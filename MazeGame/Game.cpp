@@ -61,7 +61,9 @@ bool Game::Init()
     TextRender::Init();                              // Noto Serif KR (Fonts/)
     opening.Load("Story/opening.txt");               // 없으면 오프닝 없이 바로 시작
     if (!LoadMesh("Models/pedestal.dat", pedestal)) printf("단상 모델 없음: Models/pedestal.dat (단상 없이 진행)\n");
+    LoadSettings();                                  // 감도·시야각·전체 화면 (없으면 기본값)
     Reset();
+    OpenMenu(Screen::Title);
     return true;
 }
 
@@ -72,6 +74,7 @@ void Game::Reset()
     xray = false;
     metMinotaur = false;
     player = Player();
+    ApplySettings();                     // 새 플레이어에도 설정한 감도·시야각
     int c, r;
     if (maze.Find('S', c, r)) {
         maze.CellCenter(c, r, player.x, player.z);
@@ -111,25 +114,21 @@ void Game::KeyDown(unsigned char key)
 {
     key = (unsigned char)std::tolower(key);
     keys[key] = true;
-    if (state == State::Title) {
-        if (key == 13 || key == ' ') {
-            if (opening.Loaded()) { state = State::Prologue; opening.Start(); }
-            else BeginPlay();
-        }
-        if (key == 'c' && HasSave()) LoadGame();             // 이어하기: 오프닝 없이 저장한 곳에서
-        if (key == 27) quit = true;
+    if (screen != Screen::None) {            // 메뉴: W S 고르기, A D 값 바꾸기, Enter·Space·E 선택, Esc 뒤로
+        MenuInput(key == 'w' ? -1 : key == 's' ? 1 : 0, key == 'a' ? -1 : key == 'd' ? 1 : 0,
+                  key == 13 || key == ' ' || key == 'e', key == 27);
         return;
     }
-    if (state == State::Prologue) {          // 오프닝: Space/Enter 다음 자막, Esc 건너뛰기
+    if (state == State::Prologue) {          // 오프닝: Space/Enter 다음 자막, Esc 두 번(2초 안에) 건너뛰기
         if (key == 13 || key == ' ') opening.Next();
-        if (key == 27) opening.Skip();
+        if (key == 27) {
+            if (skipArm > 0) { opening.Skip(); skipArm = 0; }
+            else skipArm = 2.0f;
+        }
         return;
     }
-    if (state == State::Clear) {
-        if (key == 13 || key == 27) { state = State::Title; glutSetCursor(GLUT_CURSOR_INHERIT); }
-        return;
-    }
-    if (key == 27) { state = State::Title; glutSetCursor(GLUT_CURSOR_INHERIT); return; }
+    if (state != State::Play) return;
+    if (key == 27) { Pause(); return; }      // Esc: 일시정지 메뉴 (진행은 그대로)
     if (key == 'e') Interact();
     World w = MakeWorld(0);
     for (const Ability& a : RegisteredAbilities()) if (a.onKey && IsDelivered(a.item)) a.onKey(w, key);
@@ -140,9 +139,19 @@ void Game::KeyUp(unsigned char key) { keys[(unsigned char)std::tolower(key)] = f
 void Game::SpecialDown(int key)
 {
     if (key >= 0 && key < 512) special[key] = true;
+    if (screen != Screen::None) {            // 메뉴: ↑ ↓ 고르기, ← → 값 바꾸기
+        MenuInput(key == GLUT_KEY_UP ? -1 : key == GLUT_KEY_DOWN ? 1 : 0,
+                  key == GLUT_KEY_LEFT ? -1 : key == GLUT_KEY_RIGHT ? 1 : 0, false, false);
+        return;
+    }
     if (state != State::Play) return;
     if (key == GLUT_KEY_F5) { SaveGame(); return; }
-    if (key == GLUT_KEY_F9) { LoadGame(); return; }
+    if (key == GLUT_KEY_F9) {                // 불러오기는 지금 진행을 버리므로 먼저 묻는다
+        if (!HasSave()) { ShowMessage("저장된 게임이 없습니다."); return; }
+        Pause();
+        Ask("저장한 곳에서 다시 시작할까요?\n지금 진행 중 저장하지 않은 부분은 사라집니다.", [this] { if (!LoadGame()) Resume(); }, Screen::None, 0);
+        return;
+    }
     World w = MakeWorld(0);
     for (const Ability& a : RegisteredAbilities()) if (a.onSpecial && IsDelivered(a.item)) a.onSpecial(w, key);
 }
@@ -152,14 +161,199 @@ void Game::SpecialUp(int key) { if (key >= 0 && key < 512) special[key] = false;
 // 마우스 시점: 커서를 화면 가운데로 되돌리면서, 가운데에서 움직인 만큼 회전한다
 void Game::MouseMove(int x, int y, int w, int h)
 {
+    if (screen != Screen::None) {            // 메뉴: 가리킨 항목을 고른다 (GLUT y는 위가 0 → 아래가 0으로 바꿈)
+        const int i = Menu::HitTest(menuLayout, (float)x, (float)(h - y));
+        const std::vector<MenuItem> list = MenuItems();
+        if (i >= 0 && i < (int)list.size() && list[i].entry.enabled) selected = i;
+        return;
+    }
     if (state != State::Play) return;
     const int cx = w / 2, cy = h / 2;
     if (!mouseCentered) { mouseCentered = true; glutWarpPointer(cx, cy); return; }
     const int dx = x - cx, dy = y - cy;
     if (dx == 0 && dy == 0) return;
     player.yaw += dx * player.mouseSensitivity;
-    player.pitch = std::clamp(player.pitch - dy * player.mouseSensitivity, -60.0f, 60.0f);
+    player.pitch = std::clamp(player.pitch - (settings.invertY ? -dy : dy) * player.mouseSensitivity, -60.0f, 60.0f);
     glutWarpPointer(cx, cy);
+}
+
+void Game::MouseButton(int button, int st, int x, int y, int, int h)
+{
+    if (screen == Screen::None || button != GLUT_LEFT_BUTTON || st != GLUT_DOWN) return;
+    const int i = Menu::HitTest(menuLayout, (float)x, (float)(h - y));
+    const std::vector<MenuItem> list = MenuItems();
+    if (i < 0 || i >= (int)list.size() || !list[i].entry.enabled) return;
+    selected = i;
+    // 설정 항목: 값 왼쪽 화살표 쪽을 누르면 −, 오른쪽이면 +, 이름을 누르면 Enter와 같다 (값 위치는 Menu::Draw가 알려 준다)
+    const float vx = menuLayout.valueX;
+    if (list[i].entry.value.empty() || x < vx - menuLayout.arrowDx * 1.15f) Activate(list[i].act, 0);
+    else Activate(list[i].act, x < vx ? -1 : 1);
+}
+
+// ───────────── 메뉴 ─────────────
+// 시작 화면·일시정지·설정·확인창·탈출 화면이 같은 방식으로 움직인다: 항목 목록(MenuItems) → 고르기 → Activate.
+// 진행을 잃는 선택(불러오기, 시작 화면으로, 종료)은 확인창을 거치고, 확인창의 기본 선택은 "아니오"다.
+std::vector<Game::MenuItem> Game::MenuItems() const
+{
+    auto E = [](Act a, const char* label, std::string value = "", bool enabled = true) { return MenuItem{ a, Menu::Entry{ label, value, enabled } }; };
+    switch (screen) {
+    case Screen::Title: {
+        std::vector<MenuItem> v{ E(Act::NewGame, "새로 시작") };
+        if (HasSave()) v.push_back(E(Act::Continue, "이어하기"));
+        v.push_back(E(Act::Settings, "설정"));
+        v.push_back(E(Act::Quit, "게임 종료"));
+        return v;
+    }
+    case Screen::Pause:
+        return { E(Act::Resume, "계속하기"), E(Act::Save, "저장하기"), E(Act::Load, "불러오기", "", HasSave()),
+                 E(Act::Settings, "설정"), E(Act::ToTitle, "시작 화면으로"), E(Act::Quit, "게임 종료") };
+    case Screen::Settings:
+        return { E(Act::Sensitivity, "마우스 감도", std::to_string(settings.sensitivity)),
+                 E(Act::InvertY, "마우스 상하 반전", settings.invertY ? "켬" : "끔"),
+                 E(Act::Fov, "시야각", std::to_string(settings.fov) + "°"),
+                 E(Act::Fullscreen, "전체 화면", settings.fullscreen ? "켬" : "끔"),
+                 E(Act::Back, "돌아가기") };
+    case Screen::Confirm:
+        return { E(Act::Yes, "예"), E(Act::No, "아니오") };
+    case Screen::Clear:
+        return { E(Act::ToTitle, "시작 화면으로"), E(Act::Quit, "게임 종료") };
+    default:
+        return {};
+    }
+}
+
+void Game::OpenMenu(Screen s, int sel)
+{
+    screen = s; selected = sel; menuNote.clear();
+    const std::vector<MenuItem> list = MenuItems();             // 고를 수 없는 항목이면 다음 항목으로
+    for (int k = 0; k < (int)list.size(); ++k) {
+        if (selected >= 0 && selected < (int)list.size() && list[selected].entry.enabled) break;
+        selected = (selected + 1) % (int)list.size();
+    }
+}
+
+void Game::MenuInput(int up, int side, bool activate, bool back)
+{
+    if (back) {                              // Esc: 한 단계 뒤로. 아무것도 잃지 않는 쪽으로만 간다
+        if (screen == Screen::Pause) Resume();
+        else if (screen == Screen::Settings) OpenMenu(settingsBack, settingsBackSel);
+        else if (screen == Screen::Confirm) Activate(Act::No, 0);
+        else if (screen == Screen::Title) Activate(Act::Quit, 0);   // 종료할지 묻는다
+        return;
+    }
+    const std::vector<MenuItem> list = MenuItems();
+    const int n = (int)list.size();
+    if (n == 0) return;
+    if (up) {
+        int s = selected;
+        for (int k = 0; k < n; ++k) { s = (s + up + n) % n; if (list[s].entry.enabled) break; }
+        selected = s;
+        return;
+    }
+    if (selected < 0 || selected >= n || !list[selected].entry.enabled) return;
+    if (side && !list[selected].entry.value.empty()) Activate(list[selected].act, side);
+    else if (activate) Activate(list[selected].act, 0);
+}
+
+void Game::Activate(Act a, int side)
+{
+    const bool playing = state == State::Play;
+    switch (a) {
+    case Act::NewGame:
+        screen = Screen::None;
+        if (opening.Loaded()) { state = State::Prologue; skipArm = 0; opening.Start(); }
+        else BeginPlay();
+        break;
+    case Act::Continue: if (!LoadGame()) menuNote = "저장된 게임을 읽지 못했습니다."; break;
+    case Act::Resume:   Resume(); break;
+    case Act::Save:     menuNote = SaveGame() ? "저장했습니다." : "저장하지 못했습니다."; break;
+    case Act::Load:
+        Ask("저장한 곳에서 다시 시작할까요?\n지금 진행 중 저장하지 않은 부분은 사라집니다.", [this] { if (!LoadGame()) Resume(); }, screen, selected);
+        break;
+    case Act::Settings: settingsBack = screen; settingsBackSel = selected; OpenMenu(Screen::Settings); break;
+    case Act::ToTitle:
+        if (playing) Ask("시작 화면으로 돌아갈까요?\n저장하지 않은 진행은 사라집니다.", [this] { ToTitle(); }, screen, selected);
+        else ToTitle();
+        break;
+    case Act::Quit:
+        Ask(playing ? "게임을 종료할까요?\n저장하지 않은 진행은 사라집니다." : "게임을 종료할까요?", [this] { quit = true; }, screen, selected);
+        break;
+    // 설정: ← → 로 바꾸고, Enter는 다음 값으로 (끝에서 처음으로)
+    case Act::Sensitivity: {
+        int v = settings.sensitivity + (side ? side : 1);
+        if (!side && v > 10) v = 1;
+        settings.sensitivity = std::clamp(v, 1, 10);
+        break;
+    }
+    case Act::Fov: {
+        int v = settings.fov + 5 * (side ? side : 1);
+        if (!side && v > 90) v = 60;
+        settings.fov = std::clamp(v, 60, 90);
+        break;
+    }
+    case Act::InvertY:    settings.invertY = !settings.invertY; break;
+    case Act::Fullscreen: settings.fullscreen = !settings.fullscreen; break;
+    case Act::Back:       OpenMenu(settingsBack, settingsBackSel); break;
+    case Act::Yes: {
+        std::function<void()> f = askYes; askYes = nullptr;
+        screen = Screen::None;
+        if (f) f();
+        break;
+    }
+    case Act::No:
+        askYes = nullptr;
+        if (askBack == Screen::None) Resume(); else OpenMenu(askBack, askBackSel);
+        break;
+    }
+    if (a == Act::Sensitivity || a == Act::Fov || a == Act::InvertY || a == Act::Fullscreen) { ApplySettings(); SaveSettings(); }
+}
+
+void Game::Ask(const std::string& text, std::function<void()> yes, Screen back, int backSelected)
+{
+    askText = text; askYes = std::move(yes); askBack = back; askBackSel = backSelected;
+    OpenMenu(Screen::Confirm, 1);            // 기본 선택: 아니오
+}
+
+void Game::Pause()
+{
+    OpenMenu(Screen::Pause);
+    glutSetCursor(GLUT_CURSOR_LEFT_ARROW);
+}
+
+void Game::Resume()
+{
+    screen = Screen::None;
+    mouseCentered = false;                   // 커서를 가운데로 옮긴 뒤부터 시점 회전 (메뉴에서 움직인 만큼 튀지 않게)
+    glutSetCursor(GLUT_CURSOR_NONE);
+}
+
+void Game::ToTitle()
+{
+    state = State::Title;
+    OpenMenu(Screen::Title);
+    glutSetCursor(GLUT_CURSOR_LEFT_ARROW);
+}
+
+// 메뉴 그리기: 일시정지·플레이 중 설정·확인창은 멈춘 게임 화면을 어둡게 깔고 그 위에 패널
+void Game::DrawMenu(int w, int h)
+{
+    if (screen == Screen::None) return;
+    std::vector<Menu::Entry> entries;
+    for (const MenuItem& m : MenuItems()) entries.push_back(m.entry);
+    const std::string nav = "↑ ↓ 고르기   ·   Enter 선택";
+    std::string title, body = menuNote, footer;
+    float cy = -1;
+    Menu::Style style;
+    if (state == State::Play) Menu::Dim(w, h, 0.55f);
+    switch (screen) {
+    case Screen::Title:    footer = nav + "   ·   Esc 종료"; cy = h * 0.355f; style = Menu::Style::Large(); break;
+    case Screen::Pause:    title = "일시정지"; footer = nav + "   ·   Esc 계속하기"; break;
+    case Screen::Settings: title = "설정"; footer = "↑ ↓ 고르기   ·   ← → 값 바꾸기   ·   Esc 돌아가기"; break;
+    case Screen::Confirm:  title = "확인"; body = askText; footer = "← → 또는 ↑ ↓ 고르기   ·   Enter 선택   ·   Esc 아니오"; break;
+    case Screen::Clear:    title = "미궁을 탈출했습니다!"; body = "붉은 실을 따라 마침내 미궁 밖으로 나왔습니다."; footer = nav; break;
+    default: break;
+    }
+    menuLayout = Menu::Draw(w, h, title, body, entries, selected, footer, cy, style);
 }
 
 void Game::Interact()
@@ -203,6 +397,7 @@ void Game::BeginPlay()
 {
     Reset();
     state = State::Play;
+    screen = Screen::None;
     mouseCentered = false;
     glutSetCursor(GLUT_CURSOR_NONE);
 }
@@ -210,13 +405,14 @@ void Game::BeginPlay()
 void Game::Update(float dt)
 {
     lastDt = dt;
-    if (messageTime > 0) messageTime -= dt;
     if (state == State::Prologue) {
+        if (skipArm > 0) skipArm -= dt;
         opening.Update(dt);
         if (!opening.Running()) BeginPlay();
         return;
     }
-    if (state != State::Play) return;
+    if (state != State::Play || screen != Screen::None) { lastDt = 0; return; }   // 메뉴가 열려 있으면 시간·능력·메시지 모두 멈춘다
+    if (messageTime > 0) messageTime -= dt;
     time += dt;
 
     // 회전: ← →
@@ -248,7 +444,8 @@ void Game::Update(float dt)
     maze.CellOf(player.x, player.z, pc, pr);
     if (maze.exitOpen && maze.Find('X', c, r) && c == pc && r == pr) {
         state = State::Clear;
-        glutSetCursor(GLUT_CURSOR_INHERIT);
+        OpenMenu(Screen::Clear);
+        glutSetCursor(GLUT_CURSOR_LEFT_ARROW);
     }
 }
 
@@ -369,7 +566,17 @@ void Game::DrawMinotaur() const
 
 void Game::Draw(int w, int h)
 {
-    if (state == State::Prologue) { opening.Draw(w, h); return; }
+    if (state == State::Prologue) {
+        opening.Draw(w, h);
+        if (skipArm > 0) {                   // Esc를 한 번 눌렀을 때: 한 번 더 누르면 건너뛴다는 안내
+            glMatrixMode(GL_PROJECTION); glLoadIdentity(); gluOrtho2D(0, w, 0, h);
+            glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+            glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
+            Hud::KeyHint(w / 2.0f, h - 80.0f, "Esc", "한 번 더 누르면 오프닝을 건너뜁니다");
+            glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
+        }
+        return;
+    }
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (state == State::Play) {
@@ -437,24 +644,34 @@ void Game::DrawHud(int w, int h)
     glMatrixMode(GL_PROJECTION); glLoadIdentity(); gluOrtho2D(0, w, 0, h);
     glMatrixMode(GL_MODELVIEW); glLoadIdentity();
     glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
+    Hud::SetScale(Menu::Scale(h));       // HUD 크기: 높이 720 기준 × 창 높이 비례
 
     if (state == State::Title) {
-        const std::string t1 = "미노타우르스의 미궁", t2 = HasSave() ? "Enter 새로 시작   ·   C 이어하기   ·   Esc 종료" : "Enter로 시작   ·   Esc로 종료";
-        const std::string t3 = "미궁에 숨은 유물 네 개를 찾아 미노타우르스에게 가져가세요.\n아리아드네의 실타래가 출구로 안내합니다.";
-        glColor3f(0.95f, 0.78f, 0.40f); TextCentered((float)w, h * 0.65f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
-        glColor3f(0.85f, 0.85f, 0.85f); TextCentered((float)w, h * 0.53f, t3);
-        glColor3f(1, 1, 1); TextCentered((float)w, h * 0.36f, t2);
-        TextCentered((float)w, 46, "WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절\nE 대화 / 유물 줍기 / 건네기   ·   F5 저장   ·   F9 불러오기   ·   Esc 시작 화면", GLUT_BITMAP_HELVETICA_12);
-    } else if (state == State::Clear) {
-        const std::string t1 = "미궁을 탈출했습니다!", t2 = "Enter를 누르면 시작 화면으로 돌아갑니다";
-        glColor3f(1.0f, 0.9f, 0.5f); TextCentered((float)w, h * 0.55f, t1, GLUT_BITMAP_TIMES_ROMAN_24);
-        glColor3f(1, 1, 1); TextCentered((float)w, h * 0.45f, t2);
-    } else {
+        // 제목과 소개는 위쪽, 메뉴 패널은 가운데 아래 (DrawMenu). 설정·확인창이 열리면 소개와 조작 안내는 숨긴다
+        // 크기는 높이 720 기준 픽셀 × 배율 k (전체 화면에서도 같은 비율)
+        const float k = Menu::Scale(h), titleS = 76 * k, ty = h * 0.78f;
+        const char* name = "미노타우르스의 미궁";
+        // 금빛 글로우: 같은 제목을 주변으로 조금씩 옮겨 아주 옅게(알파 0.07) 여러 번 겹쳐 그림 → 번진 빛
+        for (int i = 0; i < 12; ++i) {
+            const float a = i * 0.5235988f, r = (i % 2 ? 7.0f : 4.0f) * k;
+            TextRender::Draw(name, w / 2.0f + r * std::cos(a), ty + r * std::sin(a), titleS, 1.0f, 0.62f, 0.20f, 0.07f, 1, true);
+        }
+        TextRender::Draw(name, w / 2.0f + 3 * k, ty - 3 * k, titleS, 0, 0, 0, 0.6f, 1, true);   // 그림자
+        TextRender::Draw(name, w / 2.0f, ty, titleS, 0.98f, 0.82f, 0.46f, 1, 1, true);
+        if (screen == Screen::Title) {
+            const float bodyS = 26 * k;
+            TextRender::Draw("미궁에 숨은 유물 네 개를 찾아 미노타우르스에게 가져가세요.", w / 2.0f, h * 0.69f, bodyS, 0.86f, 0.84f, 0.80f, 1, 1);
+            TextRender::Draw("아리아드네의 실타래가 출구로 안내합니다.", w / 2.0f, h * 0.69f - bodyS * 1.45f, bodyS, 0.86f, 0.84f, 0.80f, 1, 1);
+            const float footS = 18 * k;
+            TextRender::Draw("WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절", w / 2.0f, 22 * k + footS * 1.5f, footS, 0.72f, 0.72f, 0.72f, 1, 1);
+            TextRender::Draw("E 대화 / 유물 줍기 / 건네기   ·   F5 저장   ·   F9 불러오기   ·   Esc 일시정지", w / 2.0f, 22 * k, footS, 0.72f, 0.72f, 0.72f, 1, 1);
+        }
+    } else if (state == State::Play) {
         // 조준점: 작은 점 (그림자 + 흰 점)
         glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glColor4f(0, 0, 0, 0.5f); Hud::Disc(w / 2.f, h / 2.f, 3.5f, 12);
-        glColor4f(1, 1, 1, 0.85f); Hud::Disc(w / 2.f, h / 2.f, 2.0f, 12);
-        // 왼쪽 위 유물 패널, 오른쪽 위 미니맵
+        glColor4f(0, 0, 0, 0.5f); Hud::Disc(w / 2.f, h / 2.f, 4.0f * Hud::K(), 12);
+        glColor4f(1, 1, 1, 0.85f); Hud::Disc(w / 2.f, h / 2.f, 2.3f * Hud::K(), 12);
+        // 왼쪽 가운데 유물 패널(+ 왼쪽 위 목표 띠), 오른쪽 위 미니맵
         DrawRelicPanel(w, h);
         DrawMinimap(w, h);
         // 상호작용 안내: 키 배지 + 설명 (화면 아래쪽 1/3 지점)
@@ -465,15 +682,16 @@ void Game::DrawHud(int w, int h)
         }
         for (const Item& it : items)
             if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string(it.name) + " 줍기";
-        if (!hint.empty()) Hud::KeyHint(w / 2.f, h * 0.30f, "E", hint);
+        if (!hint.empty() && screen == Screen::None) Hud::KeyHint(w / 2.f, h * 0.30f, "E", hint);
         // 메시지·대사: 아래 가운데 대화창. 따옴표로 시작하면 미노타우르스의 말
-        if (messageTime > 0) {
+        if (messageTime > 0 && screen == Screen::None) {   // 메뉴가 열려 있으면 숨긴다
             const bool speech = message.rfind("\"", 0) == 0 || message.rfind("“", 0) == 0;
             Hud::Dialog(w, h, speech ? "미노타우르스" : "", message, std::min(1.0f, messageTime / 0.4f));
         }
         World wd = MakeWorld(lastDt);
         for (const Ability& a : RegisteredAbilities()) if (a.drawHud && IsDelivered(a.item)) a.drawHud(wd, w, h);
     }
+    DrawMenu(w, h);
     glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
 }
 
@@ -482,8 +700,8 @@ void Game::DrawHud(int w, int h)
 // 변환 (2D 모델뷰): 원 중심으로 이동 → yaw만큼 회전 → 크기(월드 1 = s 픽셀, z는 화면 아래가 +라서 −s) → 플레이어 위치를 원점으로
 // 원 밖으로 나가는 칸은 스텐실 버퍼로 자른다: 먼저 원을 스텐실에 1로 그리고, 지도는 스텐실이 1인 곳에만 그린다.
 namespace {
-const float kMapRange = 4.2f;      // 보이는 반지름 (월드 단위, 한 칸 = 2) → 주변 약 2칸
-const float kMapPixels = 56.0f;    // 화면에서 원의 반지름 (픽셀)
+const float kMapRange = 8.0f;      // 보이는 반지름 (월드 단위, 한 칸 = 2) → 주변 약 4칸
+const float kMapPixels = 95.0f;    // 화면에서 원의 반지름 (높이 720 기준 픽셀, Hud::K()를 곱해 쓴다)
 
 void Disc(float cx, float cy, float r, int seg = 48)
 {
@@ -502,20 +720,21 @@ void Ring(float cx, float cy, float r0, float r1, int seg = 48)
 
 void Game::DrawMinimap(int w, int h)
 {
-    const float cx = w - kMapPixels - 20.0f, cy = h - kMapPixels - 20.0f;
-    const float s = kMapPixels / kMapRange;                 // 월드 1 → s 픽셀
+    const float k = Hud::K(), R = kMapPixels * k;           // 화면에서 원의 반지름
+    const float cx = w - R - 24 * k, cy = h - R - 24 * k;
+    const float s = R / kMapRange;                          // 월드 1 → s 픽셀
     GLint stencilBits = 0; glGetIntegerv(GL_STENCIL_BITS, &stencilBits);
 
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColor4f(0.05f, 0.04f, 0.03f, 0.72f);                   // 바탕 (어두운 원)
-    Disc(cx, cy, kMapPixels);
+    Disc(cx, cy, R);
 
     if (stencilBits > 0) {                                   // 1) 원 모양을 스텐실에 새긴다 (색은 안 칠함)
         glClear(GL_STENCIL_BUFFER_BIT);
         glEnable(GL_STENCIL_TEST);
         glStencilFunc(GL_ALWAYS, 1, 0xFF); glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        Disc(cx, cy, kMapPixels - 2);
+        Disc(cx, cy, R - 2 * k);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glStencilFunc(GL_EQUAL, 1, 0xFF); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);   // 2) 원 안에만 그린다
     }
@@ -525,7 +744,7 @@ void Game::DrawMinimap(int w, int h)
     glRotatef(player.yaw, 0, 0, 1);
     glScalef(s, -s, 1);
     glTranslatef(-player.x, -player.z, 0);
-    glLineWidth(2.0f);
+    glLineWidth(std::max(1.5f, 2.0f * k));
     int pc, pr; maze.CellOf(player.x, player.z, pc, pr);
     const int reach = (int)std::ceil(kMapRange / maze.cell) + 1;
     for (int r = pr - reach; r <= pr + reach; ++r)
@@ -564,17 +783,17 @@ void Game::DrawMinimap(int w, int h)
     if (stencilBits > 0) glDisable(GL_STENCIL_TEST);
 
     // 3) 테두리, 북쪽 표시, 가운데 플레이어 화살표 (항상 위쪽)
-    glColor4f(0.15f, 0.10f, 0.06f, 0.95f); Ring(cx, cy, kMapPixels - 2, kMapPixels + 4);
-    glColor4f(0.80f, 0.62f, 0.30f, 1.0f);  Ring(cx, cy, kMapPixels + 1, kMapPixels + 3);
+    glColor4f(0.15f, 0.10f, 0.06f, 0.95f); Ring(cx, cy, R - 2 * k, R + 5 * k);
+    glColor4f(0.80f, 0.62f, 0.30f, 1.0f);  Ring(cx, cy, R + 1.5f * k, R + 4 * k);
     {
         // 북쪽(−z)이 화면에서 어디인지: 지도를 yaw만큼 돌렸으므로 북쪽 방향 (0, +1)도 yaw만큼 돈다
         const float a = (90.0f + player.yaw) * 3.14159265f / 180.0f;
-        const float nx = cx + (kMapPixels - 8) * std::cos(a), ny = cy + (kMapPixels - 8) * std::sin(a);
-        glColor4f(0, 0, 0, 0.6f); Disc(nx, ny, 7, 16);
-        TextRender::Draw("N", nx, ny - 5, 11, 0.95f, 0.85f, 0.55f, 1.0f, 1, true);
+        const float nx = cx + (R - 11 * k) * std::cos(a), ny = cy + (R - 11 * k) * std::sin(a);
+        glColor4f(0, 0, 0, 0.6f); Disc(nx, ny, 10 * k, 16);
+        TextRender::Draw("N", nx, ny - 7 * k, 15 * k, 0.95f, 0.85f, 0.55f, 1.0f, 1, true);
     }
     glColor4f(1.0f, 0.9f, 0.55f, 1);
-    glBegin(GL_TRIANGLES); glVertex2f(cx, cy + 7); glVertex2f(cx - 5, cy - 5); glVertex2f(cx + 5, cy - 5); glEnd();
+    glBegin(GL_TRIANGLES); glVertex2f(cx, cy + 9 * k); glVertex2f(cx - 6.5f * k, cy - 6.5f * k); glVertex2f(cx + 6.5f * k, cy - 6.5f * k); glEnd();
     glDisable(GL_BLEND);
 }
 
@@ -582,12 +801,49 @@ void Game::DrawMinimap(int w, int h)
 // 텍스트 파일 한 개. 줄마다 "이름 값". 버전이 다르거나 읽을 수 없는 줄은 무시한다.
 //   version 1 / player x z yaw pitch / met 0|1 / item L carried delivered ...
 // 위치는 마지막으로 안전했던 곳(safeX, safeZ)을 저장한다 → 대쉬 중 구덩이 위에서 저장해도 안전한 곳에서 시작
-std::string Game::SavePath()
+std::string Game::DataDir()
 {
     const char* base = std::getenv("LOCALAPPDATA");
     std::string dir = base ? std::string(base) + "\\MinotaurLabyrinth" : std::string("Saves");
     CreateDirectoryA(dir.c_str(), nullptr);                  // 이미 있으면 아무 일도 하지 않는다
-    return dir + "\\save.txt";
+    return dir;
+}
+
+std::string Game::SavePath() { return DataDir() + "\\save.txt"; }
+
+// 설정 파일: 줄마다 "이름 값" (sensitivity 1~10, invertY 0|1, fov 60~90, fullscreen 0|1). 범위를 벗어나면 잘라 쓴다
+void Game::LoadSettings()
+{
+    FILE* f = std::fopen((DataDir() + "\\settings.txt").c_str(), "r");
+    if (!f) return;
+    char word[32]; int v = 0;
+    while (std::fscanf(f, "%31s %d", word, &v) == 2) {
+        const std::string k = word;
+        if (k == "sensitivity") settings.sensitivity = std::clamp(v, 1, 10);
+        else if (k == "invertY") settings.invertY = v != 0;
+        else if (k == "fov") settings.fov = std::clamp(v, 60, 90);
+        else if (k == "fullscreen") settings.fullscreen = v != 0;
+    }
+    std::fclose(f);
+}
+
+void Game::SaveSettings() const
+{
+    FILE* f = std::fopen((DataDir() + "\\settings.txt").c_str(), "w");
+    if (!f) return;
+    std::fprintf(f, "sensitivity %d\ninvertY %d\nfov %d\nfullscreen %d\n",
+                 settings.sensitivity, settings.invertY ? 1 : 0, settings.fov, settings.fullscreen ? 1 : 0);
+    std::fclose(f);
+}
+
+void Game::ApplySettings()
+{
+    player.mouseSensitivity = 0.04f + 0.02f * (settings.sensitivity - 1);   // 1 → 0.04, 5 → 0.12(기본), 10 → 0.22 (도/픽셀)
+    player.fovBase = player.fov = (float)settings.fov;
+    if (settings.fullscreen != fullscreenNow) {              // 바뀌었을 때만 창을 건드린다
+        fullscreenNow = settings.fullscreen;
+        if (fullscreenNow) glutFullScreen(); else glutLeaveFullScreen();
+    }
 }
 
 bool Game::HasSave()
@@ -640,13 +896,14 @@ bool Game::LoadGame()
         if (it.delivered)
             for (const Ability& a : RegisteredAbilities()) if (a.item == it.letter && a.onUnlock) a.onUnlock(w);
     state = State::Play;
+    screen = Screen::None;
     mouseCentered = false;
     glutSetCursor(GLUT_CURSOR_NONE);
     ShowMessage("저장한 곳에서 이어서 합니다.");
     return true;
 }
 
-// ───────────── 유물 패널 (왼쪽 위) ─────────────
+// ───────────── 유물 패널 (왼쪽 가운데, 세로) ─────────────
 // 머리 줄 "유물 n / 4", 원형 슬롯 4개, 아래 띠에 다음 목표.
 // 슬롯에는 실제 SOR 조립 모델을 작은 3D 뷰포트로 천천히 돌려 그린다.
 //   못 찾은 유물: 안개를 "완전히 짙게" 켜서 모든 픽셀을 안개색으로 → 검은 실루엣 (모델 모양 그대로)
@@ -662,39 +919,45 @@ std::string Game::Objective() const
 
 void Game::DrawRelicPanel(int w, int h)
 {
-    const float slotR = 30, gap = 76, pad = 18, headerH = 34, stripH = 30;
-    const float pw = gap * 4 + pad * 2 - (gap - slotR * 2), ph = headerH + slotR * 2 + 22 + stripH;
-    const float px = 18, py = h - 18 - ph;
+    // 다음 목표: 왼쪽 위 작은 띠 (세로 패널은 폭이 좁아 문장이 들어가지 않으므로 따로)
+    {
+        const float K = Hud::K(), ts = 18 * K, tw = TextRender::Width(Objective(), ts);
+        const float bx = 22 * K, bh = ts + 18 * K, by = h - 22 * K - bh;
+        Hud::Panel(bx, by, tw + 32 * K, bh, 0.6f);
+        TextRender::Draw(Objective(), bx + 16 * K, by + 10 * K, ts, 0.95f, 0.90f, 0.78f, 1.0f, 0);
+    }
+    // 유물 패널: 화면 왼쪽 가운데(9시 방향)에 세로로. 크기는 높이 720 기준 픽셀 × 배율 k (0.72배로 화면을 덜 가리게)
+    const float k = Hud::K() * 0.72f;
+    const float slotR = 42 * k, gap = 104 * k, pad = 22 * k, headerH = 70 * k;
+    const float pw = slotR * 2 + pad * 2, ph = pad + headerH + gap * 3 + slotR * 2 + pad;
+    const float px = 22 * Hud::K(), py = (h - ph) / 2;
     Hud::Panel(px, py, pw, ph);
     int found = 0; for (const Item& it : items) if (it.carried || it.delivered) ++found;
-    TextRender::Draw("유물", px + 18, py + ph - 28, 19, 0.92f, 0.80f, 0.55f, 1.0f, 0, true);
-    TextRender::Draw(std::to_string(found) + " / 4", px + pw - 18, py + ph - 30, 24, 1.0f, 0.95f, 0.85f, 1.0f, 2, true);
-    glColor4f(0.80f, 0.62f, 0.32f, 0.5f);                                // 머리 줄 아래 구분선
-    glBegin(GL_LINES); glVertex2f(px + 12, py + ph - headerH - 4); glVertex2f(px + pw - 12, py + ph - headerH - 4); glEnd();
-    // 목표 띠
-    glColor4f(0.0f, 0.0f, 0.0f, 0.45f);
-    glBegin(GL_QUADS); glVertex2f(px + 6, py + 6); glVertex2f(px + pw - 6, py + 6); glVertex2f(px + pw - 6, py + 6 + stripH - 4); glVertex2f(px + 6, py + 6 + stripH - 4); glEnd();
-    TextRender::Draw(Objective(), px + pw / 2, py + 10, 16, 0.95f, 0.90f, 0.78f, 1.0f, 1);
+    TextRender::Draw("유물", px + pw / 2, py + ph - pad - 22 * k, 22 * k, 0.92f, 0.80f, 0.55f, 1.0f, 1, true);
+    TextRender::Draw(std::to_string(found) + " / 4", px + pw / 2, py + ph - pad - 58 * k, 30 * k, 1.0f, 0.95f, 0.85f, 1.0f, 1, true);
+    glColor4f(0.80f, 0.62f, 0.32f, 0.5f);                                // 머리 아래 구분선
+    const float lineY = py + ph - pad - headerH + 2 * k;
+    glBegin(GL_LINES); glVertex2f(px + 12 * k, lineY); glVertex2f(px + pw - 12 * k, lineY); glEnd();
 
-    const float cy = py + stripH + 12 + slotR;
+    const float cx = px + pw / 2, topCy = py + ph - pad - headerH - 8 * k - slotR;
     for (int i = 0; i < 4; ++i) {
         const Item& it = items[i];
-        const float cx = px + pad + slotR + gap * i;
+        const float cy = topCy - gap * i;                                // 위에서 아래로 등불 → 신발 → 눈 → 실타래
         const bool have = it.carried || it.delivered;
         glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glColor4f(have ? 0.16f : 0.035f, have ? 0.12f : 0.03f, have ? 0.08f : 0.025f, 0.92f); Hud::Disc(cx, cy, slotR);
         if (it.delivered) {                                               // 전달: 금색 고리가 은은히 빛남
             const float p = 0.75f + 0.25f * std::sin(time * 2.5f + i);
-            glColor4f(1.0f * p, 0.78f * p, 0.30f * p, 1.0f); Hud::Ring(cx, cy, slotR - 1, slotR + 3);
+            glColor4f(1.0f * p, 0.78f * p, 0.30f * p, 1.0f); Hud::Ring(cx, cy, slotR - k, slotR + 4 * k);
         } else if (it.carried) {
-            glColor4f(0.95f, 0.92f, 0.85f, 0.9f); Hud::Ring(cx, cy, slotR - 1, slotR + 2);
+            glColor4f(0.95f, 0.92f, 0.85f, 0.9f); Hud::Ring(cx, cy, slotR - k, slotR + 2.5f * k);
         } else {
-            glColor4f(0.45f, 0.36f, 0.22f, 0.9f); Hud::Ring(cx, cy, slotR - 1, slotR + 1);
+            glColor4f(0.45f, 0.36f, 0.22f, 0.9f); Hud::Ring(cx, cy, slotR - k, slotR + 1.5f * k);
         }
 
         // 슬롯 안 3D: 뷰포트를 슬롯 크기로, 깊이는 그 사각형만 지운다
         GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
-        const int sx = (int)(cx - slotR + 3), sy = (int)(cy - slotR + 3), ss = (int)(slotR * 2 - 6);
+        const int sx = (int)(cx - slotR + 4 * k), sy = (int)(cy - slotR + 4 * k), ss = (int)(slotR * 2 - 8 * k);
         glViewport(sx, sy, ss, ss);
         glEnable(GL_SCISSOR_TEST); glScissor(sx, sy, ss, ss);
         glClear(GL_DEPTH_BUFFER_BIT);
@@ -714,8 +977,8 @@ void Game::DrawRelicPanel(int w, int h)
         if (it.model.Loaded()) {
             const Vec3& a = it.model.boundsMin; const Vec3& b = it.model.boundsMax;
             const float size = std::max(std::max(b.x - a.x, b.y - a.y), b.z - a.z);
-            const float k = 1.05f / std::max(size, 1e-4f);
-            glScalef(k, k, k);
+            const float fit = 1.05f / std::max(size, 1e-4f);
+            glScalef(fit, fit, fit);
             glTranslatef(-(a.x + b.x) / 2, -(a.y + b.y) / 2, -(a.z + b.z) / 2);
             it.model.DrawOpaque();
             if (have) it.model.DrawTransparent();
@@ -731,8 +994,8 @@ void Game::DrawRelicPanel(int w, int h)
         const float since = time - it.foundAt;
         if (since >= 0 && since < 1.0f) {
             glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            const float r = slotR + since * 22;
-            glColor4f(1.0f, 0.82f, 0.4f, 1.0f - since); Hud::Ring(cx, cy, r, r + 4);
+            const float r = slotR + since * 30 * k;
+            glColor4f(1.0f, 0.82f, 0.4f, 1.0f - since); Hud::Ring(cx, cy, r, r + 5 * k);
             glColor4f(1.0f, 0.9f, 0.6f, 0.5f * (1.0f - since)); Hud::Disc(cx, cy, slotR);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         }

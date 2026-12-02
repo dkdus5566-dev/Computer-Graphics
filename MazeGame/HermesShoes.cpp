@@ -15,13 +15,12 @@ const float kDashSpeed    = 4.0f;    // 대쉬 중 속도 = 기본 속도 × 4  
 const float kCooldown     = 1.5f;    // 다시 쓸 수 있을 때까지 (초)
 const float kFovBoost     = 12.0f;   // 대쉬 중 시야각을 넓혀 속도감을 준다
 
-float dashLeft = 0, cooldown = 0, baseFov = 70;
+float dashLeft = 0, cooldown = 0;
 float dirX = 0, dirZ = -1;
 
 void OnUnlock(World& w)
 {
     w.player.speed *= kSpeedBonus;
-    baseFov = w.player.fov;
     dashLeft = cooldown = 0;
     w.game.ShowMessage("헤르메스의 신발이 힘을 되찾아 발걸음이 빨라졌습니다.\n가시 구덩이 앞에서 Shift를 눌러 건너편까지 돌진하세요.", 6.0f);
 }
@@ -49,7 +48,7 @@ void Update(World& w)
         w.maze.pitsPassable = dashLeft > 0;
     }
     // 시야각: 대쉬하면 넓어졌다가 부드럽게 돌아온다
-    const float target = baseFov + (dashLeft > 0 ? kFovBoost : 0.0f);
+    const float target = w.player.fovBase + (dashLeft > 0 ? kFovBoost : 0.0f);   // 기본값은 설정의 시야각
     w.player.fov += (target - w.player.fov) * std::min(1.0f, w.dt * 12.0f);
 }
 
@@ -59,7 +58,8 @@ void DrawHud(World& wd, int w, int)
 {
     static const float gold[3] = { 1.0f, 0.78f, 0.32f };
     const float fill = 1.0f - cooldown / kCooldown;
-    Hud::RadialGauge(w - 64.0f, 78.0f, 30.0f, fill, gold, fill >= 1.0f, "Shift", "돌진", wd.time);
+    const float k = Hud::K();                                    // 화면 배율 (높이 720 기준)
+    Hud::RadialGauge(w - 78 * k, 96 * k, 40 * k, fill, gold, fill >= 1.0f, "Shift", "돌진", wd.time);
 }
 
 bool registered = RegisterAbility({ 'H', OnUnlock, Update, nullptr, OnSpecial, nullptr, DrawHud });
