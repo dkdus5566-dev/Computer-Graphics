@@ -45,6 +45,7 @@ private:
         ItemModel model;
         float x = 0, z = 0;
         bool onMap = false, carried = false, delivered = false;
+        float foundAt = -100;            // 주운 시각 (유물 패널의 획득 연출)
     };
 
     void Reset();
@@ -57,6 +58,8 @@ private:
     void PushOutOfPedestals();           // 단상과 겹치면 밖으로 밀어낸다
     void DrawHud(int w, int h);
     void DrawMinimap(int w, int h);      // 오른쪽 위 원형 미니맵 (주변 약 2칸만)
+    void DrawRelicPanel(int w, int h);   // 왼쪽 위 유물 패널: 못 찾은 유물은 실루엣, 찾으면 원래 색
+    std::string Objective() const;       // 유물 패널 아래 띠의 다음 목표 문장
 
     State state = State::Title;
     Cinematic opening;                   // 오프닝 시네마틱 (Story/opening.txt)

@@ -5,6 +5,7 @@
 #include <cmath>
 #include "Ability.h"
 #include "TextRender.h"
+#include "Hud.h"
 #include "Game.h"
 
 namespace {
@@ -53,15 +54,12 @@ void Update(World& w)
 }
 
 // 화면 오른쪽 아래 대쉬 게이지 (차면 사용 가능)
-void DrawHud(World&, int w, int)
+// 화면 오른쪽 아래 원형 게이지: 쿨타임 동안 시계 방향으로 차오르고, 다 차면 테두리가 빛난다
+void DrawHud(World& wd, int w, int)
 {
-    const float x = w - 220.0f, y = 30.0f, width = 180.0f, height = 12.0f;
+    static const float gold[3] = { 1.0f, 0.78f, 0.32f };
     const float fill = 1.0f - cooldown / kCooldown;
-    glColor3f(0.25f, 0.2f, 0.12f);
-    glRectf(x, y, x + width, y + height);
-    if (fill >= 1.0f) glColor3f(1.0f, 0.85f, 0.4f); else glColor3f(0.6f, 0.5f, 0.3f);
-    glRectf(x, y, x + width * fill, y + height);
-    TextRender::Draw(fill >= 1.0f ? "[Shift] 돌진 가능" : "돌진 충전 중", x, y + 18, 16, 1.0f, 0.9f, 0.7f);
+    Hud::RadialGauge(w - 64.0f, 78.0f, 30.0f, fill, gold, fill >= 1.0f, "Shift", "돌진", wd.time);
 }
 
 bool registered = RegisterAbility({ 'H', OnUnlock, Update, nullptr, OnSpecial, nullptr, DrawHud });

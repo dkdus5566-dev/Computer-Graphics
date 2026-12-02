@@ -5,6 +5,7 @@
 #include <algorithm>
 #include "Ability.h"
 #include "TextRender.h"
+#include "Hud.h"
 #include "Game.h"
 
 namespace {
@@ -37,16 +38,13 @@ void Update(World& w)
 }
 
 // 화면 오른쪽 아래, 대쉬 게이지 위: 투시 남은 시간 / 충전
-void DrawHud(World&, int w, int)
+// 화면 오른쪽 아래(돌진 게이지 왼쪽) 원형 게이지: 투시 중에는 남은 시간이 줄고, 쿨타임 동안 다시 차오른다
+void DrawHud(World& wd, int w, int)
 {
-    const float x = w - 220.0f, y = 70.0f, width = 180.0f, height = 12.0f;
+    static const float blue[3] = { 0.45f, 0.75f, 1.0f };
     const bool on = active > 0;
     const float fill = on ? active / kDuration : 1.0f - cooldown / kCooldown;
-    glColor3f(0.12f, 0.18f, 0.25f);
-    glRectf(x, y, x + width, y + height);
-    if (on) glColor3f(0.5f, 0.8f, 1.0f); else if (fill >= 1.0f) glColor3f(0.4f, 0.7f, 1.0f); else glColor3f(0.3f, 0.45f, 0.6f);
-    glRectf(x, y, x + width * fill, y + height);
-    TextRender::Draw(on ? "투시 중" : fill >= 1.0f ? "[Q] 투시 가능" : "투시 충전 중", x, y + 18, 16, 0.75f, 0.88f, 1.0f);
+    Hud::RadialGauge(w - 150.0f, 78.0f, 30.0f, fill, blue, on || fill >= 1.0f, "Q", on ? "투시 중" : "투시", wd.time);
 }
 
 bool registered = RegisterAbility({ 'A', OnUnlock, Update, OnKey, nullptr, nullptr, DrawHud });
