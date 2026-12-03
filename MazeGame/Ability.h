@@ -21,7 +21,7 @@ struct World {
     Player& player;         // 위치, 방향, speedMultiplier, fov
     Maze&   maze;           // 벽 검사, exitOpen, pitsPassable(대쉬 중 가시 구덩이 통과)
     float&  viewDistance;   // 가시거리: 안개가 완전히 짙어지는 거리 (등불)
-    bool&   xray;           // 투시: 켜져 있는 동안 가짜 벽이 보이고 지나갈 수 있으며, 아이템이 벽 너머로 빛난다 (아르고스의 눈)
+    bool&   xray;           // 투시: 켜져 있는 동안 가짜 벽이 보이고 지나갈 수 있다 (아르고스의 눈)
     float   time;           // 게임 시작 후 지난 시간 (초)
     float   dt;             // 이번 프레임 시간 (초)
 };
@@ -34,6 +34,7 @@ struct Ability {
     void (*onSpecial)(World&, int key) = nullptr;       // 특수 키 (GLUT_KEY_SHIFT_L 등, 해금된 뒤)
     void (*drawWorld)(World&) = nullptr;                // 3D 장면에 추가로 그리기 (해금된 뒤)
     void (*drawHud)(World&, int w, int h) = nullptr;    // 화면 위 2D 표시 (좌표: 왼쪽 아래 0,0 ~ w,h)
+    void (*drawOverlay)(World&) = nullptr;              // 3D 장면을 다 그린 뒤 맨 위에 (반투명 벽보다 나중. 음파·실루엣 등)
 };
 
 bool RegisterAbility(const Ability& ability);

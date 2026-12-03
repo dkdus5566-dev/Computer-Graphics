@@ -29,6 +29,10 @@ public:
     bool ItemPosition(char item, float& x, float& z) const;  // 지도에 놓인 위치 (칸 중심)
     bool IsCarried(char item) const;                         // 들고 있는가
     bool IsDelivered(char item) const;                       // 미노타우르스에게 전달했는가 (= 능력 해금)
+    bool MinotaurPosition(float& x, float& z) const;         // 미노타우르스 위치 (없으면 false)
+    // 대상('M' = 미노타우르스, 아니면 아이템 글자)을 한 가지 색의 실루엣으로 벽을 뚫고 그린다 (더하기 혼합 → 빛나 보임).
+    // 3D 장면을 그리는 중(drawWorld)에 부른다. 줍거나 전달한 아이템은 그리지 않는다
+    void DrawSilhouette(char target, float r, float g, float b) const;
     void ShowMessage(const std::string& text, float seconds = 3.0f);
 
     // 저장·불러오기: %LOCALAPPDATA%\MinotaurLabyrinth\save.txt (저장소 밖이라 커밋되지 않는다)
