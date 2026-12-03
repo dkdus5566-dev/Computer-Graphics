@@ -107,6 +107,21 @@ bool Game::ItemPosition(char item, float& x, float& z) const
 }
 bool Game::IsCarried(char item) const   { for (const Item& it : items) if (it.letter == item) return it.carried; return false; }
 bool Game::IsDelivered(char item) const { for (const Item& it : items) if (it.letter == item) return it.delivered; return false; }
+bool Game::MinotaurPosition(float& x, float& z) const { x = minoX; z = minoZ; return hasMinotaur; }
+
+// 실루엣: 조명을 끄고 안개를 "완전히 짙게"(시작 −2, 끝 −1 → 모든 픽셀이 안개 끝 너머) 켜면 모델 색과 상관없이
+// 모든 픽셀이 안개색 한 가지가 된다. 깊이 검사를 꺼 벽 뒤에서도 보이고, 더하기 혼합(GL_ONE, GL_ONE)이라 색이 곧 밝기다
+void Game::DrawSilhouette(char target, float r, float g, float b) const
+{
+    GLfloat fc[] = { r, g, b, 1 };
+    glPushAttrib(GL_ENABLE_BIT | GL_FOG_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT | GL_LIGHTING_BIT | GL_CURRENT_BIT);
+    glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
+    glEnable(GL_FOG); glFogi(GL_FOG_MODE, GL_LINEAR); glFogfv(GL_FOG_COLOR, fc); glFogf(GL_FOG_START, -2); glFogf(GL_FOG_END, -1);
+    if (target == 'M') DrawMinotaur();
+    else for (const Item& it : items) if (it.letter == target) DrawItem(it, false);
+    glPopAttrib();
+}
 void Game::ShowMessage(const std::string& text, float seconds) { message = text; messageTime = seconds; }
 
 // ───────────── 입력 ─────────────
@@ -619,21 +634,8 @@ void Game::Draw(int w, int h)
         for (const Ability& a : RegisteredAbilities()) if (a.drawWorld && IsDelivered(a.item)) a.drawWorld(wd);
         for (const Item& it : items) DrawItem(it, true);
         maze.DrawTransparent(time);
-        if (xray) {
-            // 투시 중: 남은 아이템이 벽 너머로 빛난다 (깊이 검사를 끄고 더하기 혼합)
-            glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
-            glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            for (const Item& it : items) {
-                if (!it.onMap || it.carried || it.delivered) continue;
-                for (int k = 0; k < 3; ++k) {
-                    glColor4f(it.color[0], it.color[1], it.color[2], 0.35f - 0.1f * k);
-                    glPushMatrix(); glTranslatef(it.x, kPedHeight + 0.35f, it.z);
-                    glutSolidSphere(0.25 + 0.2 * k + 0.05 * std::sin(time * 4.0f), 16, 12);
-                    glPopMatrix();
-                }
-            }
-            glDisable(GL_BLEND); glEnable(GL_FOG); glEnable(GL_LIGHTING); glEnable(GL_DEPTH_TEST);
-        }
+        // 반투명 벽까지 그린 뒤: 능력의 겹쳐 그리기 (아르고스의 눈 음파·실루엣처럼 벽 위에 보여야 하는 것)
+        for (const Ability& a : RegisteredAbilities()) if (a.drawOverlay && IsDelivered(a.item)) a.drawOverlay(wd);
         glDisable(GL_FOG);
     }
     DrawHud(w, h);
