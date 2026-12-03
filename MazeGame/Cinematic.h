@@ -22,6 +22,8 @@ public:
     void Next();                         // 다음 자막으로 (자막 없는 장면이면 다음 그림으로)
     void Skip();                         // 끝까지 건너뛰기 (검은 화면으로 페이드)
     bool Running() const { return running; }
+    // 건너뛰기 원: Space를 길게 누르는 동안 Game이 매 프레임 넘긴다 (fill 0~1, alpha 0이면 안 보임). 조작 안내 글자 바로 오른쪽에 그린다
+    void SetSkipRing(float fill, float alpha) { skipFill = fill; skipAlpha = alpha; }
     bool Loaded() const { return !scenes.empty(); }
 
 private:
@@ -37,6 +39,7 @@ private:
     bool  finishing = false;             // 마지막 장면까지 끝나 검은 화면으로 사라지는 중
     float pace = 1;                      // 재생 빠르기 배율
     bool  plain = false;                 // 글자·회반죽 효과 없이 그림만
+    float skipFill = 0, skipAlpha = 0;   // 건너뛰기 원 (SetSkipRing)
     int   scene = 0, block = 0;
     float blockTime = 0, sceneTime = 0, total = 0;
     float fadeOut = 0;                   // 끝날 때 검은 화면으로 (0 → 1)

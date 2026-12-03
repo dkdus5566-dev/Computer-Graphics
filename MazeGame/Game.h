@@ -96,7 +96,7 @@ private:
     float skipHold = 0;                  // 시네마틱에서 Space를 누르고 있는 시간 (kSkipHold초가 되면 건너뛰기)
     bool  skipHeld = false;              // 시네마틱에서 Space를 누르고 있는 중
     Cinematic* CurrentCinematic();       // 지금 재생 중인 시네마틱 (오프닝·복원 장면), 없으면 nullptr
-    void  DrawSkipRing(int w, int h) const;   // Space를 길게 누르는 동안 오른쪽 아래에 차오르는 원
+    void  UpdateSkipRing();              // Space를 길게 누르는 정도를 지금 시네마틱에 넘긴다 (원은 Cinematic이 안내 글자 옆에 그림)
     std::string cheatKeys;               // 시작 화면에서 누른 숫자 (최근 4개). "0926"이면 개발자 모드 (이스터에그)
 
     // ── 설정: %LOCALAPPDATA%\MinotaurLabyrinth\settings.txt, 다음 실행에도 유지 ──

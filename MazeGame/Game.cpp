@@ -685,41 +685,23 @@ void Game::DrawMinotaur() const
     glPopMatrix();
 }
 
-// 시네마틱 건너뛰기 원: Space를 누르고 있는 동안 오른쪽 아래에서 12시부터 시계 방향으로 금색 호가 차오른다 (글자 없음)
-void Game::DrawSkipRing(int w, int h) const
+// 시네마틱 건너뛰기 원: Space를 누르고 있는 정도를 넘긴다. 짧게 누를 때(kSkipShow 전)는 보이지 않고, 나타날 때 살짝 페이드 인
+void Game::UpdateSkipRing()
 {
-    if (!skipHeld || skipHold < kSkipShow) return;
-    const float pi = 3.14159265f, k = h / 720.0f;
-    const float cx = w - 58 * k, cy = 120 * k, r0 = 15 * k, r1 = 21 * k;
-    const float fill = std::min(1.0f, skipHold / kSkipHold);
-    const float a = std::min(1.0f, (skipHold - kSkipShow) / 0.15f);   // 나타날 때 살짝 페이드 인
-    glMatrixMode(GL_PROJECTION); glLoadIdentity(); gluOrtho2D(0, w, 0, h);
-    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
-    glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glColor4f(0, 0, 0, 0.45f * a); Hud::Disc(cx, cy, r1 + 2 * k);            // 바탕
-    glColor4f(1, 1, 1, 0.18f * a); Hud::Ring(cx, cy, r0, r1);                 // 빈 고리
-    glColor4f(0.96f, 0.82f, 0.48f, 0.95f * a);                                // 찬 만큼 금색 호
-    const int seg = std::max(2, (int)(64 * fill));
-    glBegin(GL_TRIANGLE_STRIP);
-    for (int i = 0; i <= seg; ++i) {
-        const float ang = pi / 2 - fill * 2 * pi * i / seg;   // 12시에서 시계 방향 (각도가 줄어드는 쪽)
-        glVertex2f(cx + r0 * std::cos(ang), cy + r0 * std::sin(ang));
-        glVertex2f(cx + r1 * std::cos(ang), cy + r1 * std::sin(ang));
-    }
-    glEnd();
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
+    Cinematic* c = CurrentCinematic();
+    if (!c) return;
+    const bool show = skipHeld && skipHold >= kSkipShow;
+    c->SetSkipRing(skipHold / kSkipHold, show ? std::min(1.0f, (skipHold - kSkipShow) / 0.15f) : 0.0f);
 }
 
 void Game::Draw(int w, int h)
 {
     if (state == State::Prologue) {
+        UpdateSkipRing();
         opening.Draw(w, h);
-        DrawSkipRing(w, h);
         return;
     }
-    if (state == State::Restore) { restore[restoreNow].Draw(w, h); DrawSkipRing(w, h); return; }
+    if (state == State::Restore) { UpdateSkipRing(); restore[restoreNow].Draw(w, h); return; }
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (state == State::Play) {

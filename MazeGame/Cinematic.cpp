@@ -179,7 +179,7 @@ bool Cinematic::Load(const char* scriptPath, float paceScale, bool plainLook)
         }
     }
     {
-        hint = TextRender::Make(L"", plain ? L"Space  길게 눌러  건너뛰기" : L"Space  다음      길게 눌러  건너뛰기", 20, 520, false, 0xC8E6DCC8);
+        hint = TextRender::Make(L"", plain ? L"Space  길게 눌러  건너뛰기" : L"Space  다음      Space  길게 눌러  건너뛰기", 20, 520, false, 0xC8E6DCC8);
     }
     plaster = MakePlaster();
     band = MakeBand();
@@ -334,7 +334,32 @@ void Cinematic::Draw(int w, int h)
         }
     }
     }
-    DrawLabel(hint, W - hint.w * k * 0.9f - W * 0.02f, bandH + H * 0.008f, k * 0.9f, 0.75f * (1 - fadeOut), false);   // 조작 안내 (오른쪽 정렬, 오프닝·복원 장면 같은 자리)
+    {   // 조작 안내 (오른쪽 정렬, 오프닝·복원 장면 같은 자리) + 바로 오른쪽에 건너뛰기 원
+        // 원 자리는 늘 비워 둬서 원이 나타나도 글자가 움직이지 않는다
+        const float hs = k * 0.9f, hw = hint.w * hs, hh = hint.h * hs;
+        const float r1 = hh * 0.42f, r0 = r1 * 0.66f, gap = hh * 0.3f, right = W - W * 0.02f;
+        const float hx = right - 2 * r1 - gap - hw, hy = bandH + H * 0.008f;
+        DrawLabel(hint, hx, hy, hs, 0.75f * (1 - fadeOut), false);
+        if (skipAlpha > 0) {
+            const float pi = 3.14159265f, cx = right - r1, cy = hy + hh * 0.5f, a = skipAlpha;
+            glColor4f(0, 0, 0, 0.45f * a);                   // 바탕
+            glBegin(GL_TRIANGLE_FAN); glVertex2f(cx, cy);
+            for (int i = 0; i <= 32; ++i) { const float t = i * 2 * pi / 32; glVertex2f(cx + (r1 + 1.5f * k) * std::cos(t), cy + (r1 + 1.5f * k) * std::sin(t)); }
+            glEnd();
+            auto Arc = [&](float from, float span, int seg) {   // from에서 시계 방향으로 span만큼 고리
+                glBegin(GL_TRIANGLE_STRIP);
+                for (int i = 0; i <= seg; ++i) {
+                    const float t = from - span * i / seg;
+                    glVertex2f(cx + r0 * std::cos(t), cy + r0 * std::sin(t));
+                    glVertex2f(cx + r1 * std::cos(t), cy + r1 * std::sin(t));
+                }
+                glEnd();
+            };
+            glColor4f(1, 1, 1, 0.2f * a); Arc(pi / 2, 2 * pi, 32);                       // 빈 고리
+            glColor4f(0.96f, 0.82f, 0.48f, 0.95f * a);                                    // 찬 만큼 금색 (12시에서 시계 방향)
+            Arc(pi / 2, std::min(1.0f, skipFill) * 2 * pi, std::max(2, (int)(48 * skipFill)));
+        }
+    }
 
     // 4) 처음·끝 검은 화면
     if (fadeOut > 0) {
