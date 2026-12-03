@@ -7,6 +7,7 @@
 #include "TextRender.h"
 #include "Hud.h"
 #include "Game.h"
+#include "Sound.h"
 
 namespace {
 const float kSpeedBonus   = 1.25f;   // 신발을 받은 뒤 기본 이동속도 ×1.25
@@ -32,6 +33,7 @@ void OnSpecial(World& w, int key)
     w.player.Forward(dirX, dirZ);         // 바라보는 방향으로
     dashLeft = kDashTime;
     cooldown = kCooldown;
+    Sound::Play("dash", 0.8f);
 }
 
 void Update(World& w)

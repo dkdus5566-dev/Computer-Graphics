@@ -14,6 +14,7 @@
 #include "Hud.h"
 #include "Maze.h"
 #include "Player.h"
+#include "Sound.h"
 
 namespace {
 const float kUnrollTime = 1.2f;     // 켤 때 출구까지 풀려 나가는 시간 (초)
@@ -47,10 +48,15 @@ void OnKey(World&, unsigned char key)
 {
     if (key != 't') return;
     showThread = !showThread;
-    if (showThread) unrollT = 0;    // 다시 켜면 발밑에서 새로 풀려 나간다
+    if (showThread) { unrollT = 0; Sound::Play("thread_cast", 0.7f); }   // 다시 켜면 발밑에서 새로 풀려 나간다
 }
 
-void Update(World& w) { unrollT += w.dt; }
+// 실이 켜져 있는 동안 은은한 실 소리를 반복 (Game이 메뉴·장면 중에는 끈다)
+void Update(World& w)
+{
+    unrollT += w.dt;
+    if (showThread) Sound::Loop("thread_loop", 0.25f); else Sound::StopLoop("thread_loop");
+}
 
 // 플레이어가 있는 칸에서 출구 칸까지 너비 우선 탐색(BFS)으로 가장 짧은 칸 경로를 찾는다
 bool FindPath(const Maze& m, int sc, int sr, int ec, int er, std::vector<int>& path)

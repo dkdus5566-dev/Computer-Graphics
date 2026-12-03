@@ -11,6 +11,7 @@
 #include "TextRender.h"
 #include "Hud.h"
 #include "Game.h"
+#include "Sound.h"
 
 namespace {
 const float kCooldown = 8.0f;    // 다시 쓸 수 있을 때까지 (초, 사용 시작부터)
@@ -47,6 +48,7 @@ void OnKey(World& w, unsigned char key)
     if (key != 'q' || cooldown > 0) return;
     cooldown = kCooldown;
     waving = true; waveX = w.player.x; waveZ = w.player.z; waveR = 0;   // 사용한 자리에서 시작 (플레이어가 움직여도 중심은 그대로)
+    Sound::Play("eye_cast", 0.8f);
 }
 
 void Update(World& w)
