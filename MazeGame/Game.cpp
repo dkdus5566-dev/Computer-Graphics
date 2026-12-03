@@ -419,14 +419,16 @@ void Game::Interact()
             if (!it.carried) continue;
             it.carried = false; it.delivered = true; any = true;
             if (restore[&it - items].Loaded()) restoreQueue.push_back((int)(&it - items));   // 복원 장면 예약
-            // 메시지: "○○이 복원되었습니다." 다음에 능력 사용법 안내. 안내는 능력 코드(onUnlock)가 ShowMessage로 띄운 것을 받아 둔다
-            message.clear(); messageTime = 0;
-            if (it.letter == 'T') { maze.exitOpen = true; ShowMessage("출구가 열렸습니다. 빛나는 실을 따라가세요."); }
+            if (it.letter == 'T') maze.exitOpen = true;
             for (const Ability& a : RegisteredAbilities()) if (a.item == it.letter && a.onUnlock) a.onUnlock(w);
-            messageQueue.push_back({ std::string(it.name) + SubjectParticle(it.name) + " 복원되었습니다.", 3.0f });
-            if (!message.empty() && messageTime > 0) messageQueue.push_back({ message, messageTime });
+            // 메시지는 유물마다 하나: "○○이 복원되었습니다." + 쓰는 키 (능력 코드가 띄운 기믹 설명은 쓰지 않는다)
+            // 등불은 키 없이 저절로 효과가 나므로 복원 문구만
+            const char* key = it.letter == 'H' ? "Shift" : it.letter == 'A' ? "Q" : it.letter == 'T' ? "T" : nullptr;
+            std::string text = std::string(it.name) + SubjectParticle(it.name) + " 복원되었습니다.";
+            if (key) text += std::string("\n") + key + "를 눌러 사용할 수 있습니다.";
+            messageQueue.push_back({ text, 4.0f });
         }
-        if (any) { message.clear(); messageTime = 0; }   // 대기열의 메시지가 차례로 나온다 (복원 장면이 있으면 끝난 뒤에)
+        if (any) { message.clear(); messageTime = 0; }   // 능력 코드가 띄운 메시지는 지우고, 대기열의 복원 문구가 차례로 나온다 (복원 장면이 있으면 끝난 뒤에)
         else ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
         if (!restoreQueue.empty()) PlayNextRestore();   // 수리 장면을 보여 준 뒤 게임으로 (메시지는 그 뒤에 보인다)
         return;
