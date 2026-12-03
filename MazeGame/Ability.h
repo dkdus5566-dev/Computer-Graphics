@@ -21,7 +21,7 @@ struct World {
     Player& player;         // 위치, 방향, speedMultiplier, fov
     Maze&   maze;           // 벽 검사, exitOpen, pitsPassable(대쉬 중 가시 구덩이 통과)
     float&  viewDistance;   // 가시거리: 안개가 완전히 짙어지는 거리 (등불)
-    bool&   xray;           // 투시: 켜져 있는 동안 가짜 벽이 보이고 지나갈 수 있다 (아르고스의 눈)
+    bool&   xray;           // 투시 표시용 (지금은 게임이 쓰지 않음. 가짜 벽은 아르고스의 눈을 전달하면 지나갈 수 있다)
     float   time;           // 게임 시작 후 지난 시간 (초)
     float   dt;             // 이번 프레임 시간 (초)
 };

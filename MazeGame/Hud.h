@@ -25,7 +25,11 @@ void KeyHint(float cx, float y, const std::string& key, const std::string& text)
 
 // 능력 게이지: 시계 방향으로 fill(0~1)만큼 찬다. ready면 테두리가 맥박처럼 빛난다. 가운데 키, 아래 이름
 // cx, cy, r는 화면 픽셀 (부르는 쪽에서 K()를 곱해 넘긴다). 글자·테두리 두께는 안에서 K()로 키운다
-void RadialGauge(float cx, float cy, float r, float fill, const float rgb[3], bool ready, const std::string& key, const std::string& label, float time);
+// cooldownLeft > 0이면 쿨타임 표시 (LoL 스킬 아이콘처럼): 아직 남은 부분을 회색 부채꼴로 덮고 12시부터 시계 방향으로 걷히며,
+//   가운데에는 키 대신 남은 초 (1초 이상은 올림한 정수, 1초 미만은 소수 한 자리)
+// active면 켜져 있는 능력 표시 (토글): 테두리를 따라 빛 한 줄기가 꼬리를 끌며 시계 방향으로 돈다
+void RadialGauge(float cx, float cy, float r, float fill, const float rgb[3], bool ready, const std::string& key, const std::string& label, float time,
+                 float cooldownLeft = 0, bool active = false);
 
 // 대화창: 아래 가운데. speaker가 비어 있지 않으면 왼쪽 위 이름표. alpha로 페이드
 void Dialog(int w, int h, const std::string& speaker, const std::string& text, float alpha);

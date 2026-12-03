@@ -20,8 +20,25 @@ bool Maze::Load(const char* path)
     for (auto& r : rows) w = std::max(w, r.size());
     for (auto& r : rows) r.resize(w, '#');
     printf("지도 %s: %d x %d 칸\n", path, Cols(), Rows());
+    ResetFakeWalls();
     return !rows.empty();
 }
+
+float Maze::FakeAlpha(int col, int row) const
+{
+    if (At(col, row) != '%') return 0.0f;
+    const size_t i = (size_t)row * Cols() + col;
+    return i < fakeAlpha.size() ? fakeAlpha[i] : 1.0f;
+}
+
+void Maze::SetFakeAlpha(int col, int row, float a)
+{
+    if (At(col, row) != '%') return;
+    const size_t i = (size_t)row * Cols() + col;
+    if (i < fakeAlpha.size()) fakeAlpha[i] = std::clamp(a, 0.0f, 1.0f);
+}
+
+void Maze::ResetFakeWalls() { fakeAlpha.assign((size_t)Cols() * Rows(), 1.0f); }
 
 char Maze::At(int col, int row) const
 {
@@ -204,7 +221,7 @@ bool Open(char c) { return c != '#' && c != 'X'; }   // 벽 면을 그려야 하
 }
 
 // 벽 한 칸: 이웃이 열린 쪽 면만 그린다. 아래 띠(어둡게) + 벽돌 + 위 띠(그리스 문양)
-void Maze::DrawWallBox(int c, int r) const
+void Maze::DrawWallBox(int c, int r, float alpha) const
 {
     const float s = cell, H = wallHeight, x0 = c * s, z0 = r * s;
     const float k = 0.9f + 0.2f * Hash(c, r);
@@ -219,14 +236,14 @@ void Maze::DrawWallBox(int c, int r) const
         if (!Open(nb) || (At(c, r) == '%' && nb == '%')) continue;
         glBindTexture(GL_TEXTURE_2D, texBrick);
         float base[3] = { sd.p[0], 0, sd.p[2] }, up1[3] = { 0, 0.30f, 0 };
-        glColor3f(0.55f * k, 0.48f * k, 0.42f * k);
+        glColor4f(0.55f * k, 0.48f * k, 0.42f * k, alpha);
         Quad(base, sd.u, up1, sd.n, 4, 1, 0, 0, 1, 0.15f);   // 벽돌 하나 = 0.5 × 0.25
         float mid[3] = { sd.p[0], 0.30f, sd.p[2] }, up2[3] = { 0, H - 0.70f, 0 };
-        glColor3f(1.0f * k, 0.95f * k, 0.88f * k);
+        glColor4f(1.0f * k, 0.95f * k, 0.88f * k, alpha);
         Quad(mid, sd.u, up2, sd.n, 4, 5, 0, 0.15f, 1, (H - 0.40f) / 2);
         glBindTexture(GL_TEXTURE_2D, texBand);
         float top[3] = { sd.p[0], H - 0.40f, sd.p[2] }, up3[3] = { 0, 0.40f, 0 };
-        glColor3f(0.95f, 0.9f, 0.85f);
+        glColor4f(0.95f, 0.9f, 0.85f, alpha);
         Quad(top, sd.u, up3, sd.n, 4, 1, 0, 0, 1.25f, 1);   // 문양 한 칸 = 0.4 × 0.4
     }
 }
@@ -326,12 +343,12 @@ void Maze::Draw(float time) const
 {
     glCallList(list);
 
-    // 가짜 벽: 평소에는 진짜 벽과 똑같이 보인다
-    if (!hiddenOpen) {
-        glEnable(GL_TEXTURE_2D);
-        for (int r = 0; r < Rows(); ++r) for (int c = 0; c < Cols(); ++c) if (At(c, r) == '%') DrawWallBox(c, r);
-        glDisable(GL_TEXTURE_2D);
-    }
+    // 가짜 벽: 사라지기 전까지는 진짜 벽과 똑같이 보인다 (지나갈 수 있게 된 뒤에도). 사라지는 중인 것은 DrawTransparent
+    glEnable(GL_TEXTURE_2D);
+    for (int r = 0; r < Rows(); ++r)
+        for (int c = 0; c < Cols(); ++c)
+            if (At(c, r) == '%' && (!hiddenOpen || FakeAlpha(c, r) >= 1.0f)) DrawWallBox(c, r);
+    glDisable(GL_TEXTURE_2D);
 
     // 출구: 닫혀 있으면 금빛 문, 열리면 바깥에서 들어오는 흰 빛
     int c, r;
@@ -360,22 +377,18 @@ void Maze::Draw(float time) const
 
 void Maze::DrawTransparent(float time) const
 {
+    (void)time;
     if (!hiddenOpen) return;
-    // 투시 중: 가짜 벽이 일렁이는 반투명 빛으로 보인다
-    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE); glDepthMask(GL_FALSE); glDisable(GL_LIGHTING);
-    const float a = 0.25f + 0.1f * std::sin(time * 5.0f);
+    // 사라지는 중인 가짜 벽: 같은 벽돌 텍스처를 알파(투명도)만 낮춰 그린다.
+    // 정점 색의 알파가 조명(GL_COLOR_MATERIAL)·텍스처(GL_MODULATE)를 거쳐 그대로 남아 SRC_ALPHA 혼합에 쓰인다.
+    // 뒤의 벽·바닥이 비쳐 보여야 하므로 깊이 값은 쓰지 않는다
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE);
+    glEnable(GL_TEXTURE_2D);
     for (int r = 0; r < Rows(); ++r)
         for (int c = 0; c < Cols(); ++c) {
-            if (At(c, r) != '%') continue;
-            glColor4f(0.5f, 0.75f, 1.0f, a);
-            // 칸과 똑같은 크기면 옆 벽면·바닥·천장과 같은 평면에 겹쳐 깊이 값이 번갈아 이기며 지직거린다(z-fighting).
-            // 상자를 안쪽으로 조금 줄여 겹치는 면을 없앤다.
-            const float inset = 0.06f;
-            glPushMatrix();
-            glTranslatef((c + 0.5f) * cell, wallHeight / 2, (r + 0.5f) * cell);
-            glScalef(cell - 2 * inset, wallHeight - 2 * inset, cell - 2 * inset);
-            glutSolidCube(1.0);
-            glPopMatrix();
+            const float a = FakeAlpha(c, r);
+            if (At(c, r) == '%' && a > 0.0f && a < 1.0f) DrawWallBox(c, r, a * a);   // 제곱: 처음엔 천천히, 끝에서 빨리 사라진다
         }
-    glEnable(GL_LIGHTING); glDepthMask(GL_TRUE); glDisable(GL_BLEND);
+    glDisable(GL_TEXTURE_2D);
+    glDepthMask(GL_TRUE); glDisable(GL_BLEND);
 }
