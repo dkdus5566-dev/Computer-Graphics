@@ -24,6 +24,7 @@ const float kRefWidth   = 1600.0f;   // 글자 텍스처는 화면 폭 1600 기�
 const float kFadeText   = 0.6f;      // 자막 페이드 인·아웃 (초)
 const float kCrossfade  = 2.0f;      // 장면 전환 (초): 앞 절반은 이전 그림이 검게 사라지고, 뒤 절반은 다음 그림이 나타난다
 const float kFadeEnd    = 1.5f;      // 마지막에 검은 화면으로 (초)
+const float kImageHold  = 4.5f;      // 자막 없는 장면을 보여 주는 시간 (초, 전환 2초 포함): 그림이 다 나온 뒤 약 2.5초 머문다
 
 // ───────────── 문자열·GDI+ 준비 ─────────────
 std::wstring Trim(const std::wstring& s)
@@ -133,8 +134,9 @@ float Smooth01(float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3 - 2 *
 }
 
 // ───────────── 대본 읽기 ─────────────
-bool Cinematic::Load(const char* scriptPath)
+bool Cinematic::Load(const char* scriptPath, float paceScale, bool plainLook)
 {
+    pace = paceScale; plain = plainLook;
     TextRender::Init();   // GDI+ 시작, Noto Serif KR 불러오기
     std::ifstream in(scriptPath, std::ios::binary);
     if (!in) { printf("대본 파일을 열 수 없음: %s\n", scriptPath); return false; }
@@ -188,7 +190,7 @@ bool Cinematic::Load(const char* scriptPath)
 
 void Cinematic::Start()
 {
-    running = !scenes.empty(); skipping = false;
+    running = !scenes.empty(); skipping = false; finishing = false;
     scene = 0; block = 0; blockTime = -1.4f; sceneTime = 0; total = 0;
     prevScene = -1; crossfade = 0; fadeOut = 0;          // 첫 장면은 검은 화면에서 서서히
 }
@@ -197,6 +199,7 @@ void Cinematic::Next()
 {
     if (!running || skipping || scene >= (int)scenes.size()) return;
     const auto& bl = scenes[scene].blocks;
+    if (bl.empty() && !finishing) { if (crossfade >= 1) NextScene(); return; }   // 자막 없는 장면: 다음 그림으로 (전환 중에는 무시)
     if (block >= (int)bl.size()) return;
     if (blockTime < 0) blockTime = 0;                                   // 자막이 나오기 전이면 바로 나오게
     else if (blockTime < bl[block].duration - kFadeText) blockTime = bl[block].duration - kFadeText;   // 지금 자막을 페이드 아웃
@@ -208,25 +211,34 @@ void Cinematic::Advance()
 {
     ++block; blockTime = 0;
     if (block < (int)scenes[scene].blocks.size()) return;
+    NextScene();
+}
+
+void Cinematic::NextScene()
+{
     if (scene + 1 < (int)scenes.size()) {                // 다음 장면: 검은 화면을 거쳐 바꾼다
         prevScene = scene; prevSceneTime = sceneTime; ++scene; block = 0; crossfade = 0; sceneTime = 0;
         blockTime = -1.6f;                                // 다음 그림이 다 나온 뒤에 자막
     } else {
         block = (int)scenes[scene].blocks.size();         // 끝: 검은 화면으로
+        finishing = true;
     }
 }
 
 void Cinematic::Update(float dt)
 {
     if (!running) return;
+    dt *= pace;                                          // 빠르게 재생하면 모든 연출 시간이 함께 줄어든다
     total += dt; sceneTime += dt;
     crossfade = std::min(1.0f, crossfade + dt / kCrossfade);
-    const bool ended = block >= (int)scenes[scene].blocks.size();
-    if (skipping || ended) {
+    const auto& bl = scenes[scene].blocks;
+    if (!skipping && !finishing && bl.empty() && sceneTime >= kImageHold) NextScene();   // 자막 없는 장면은 그림만 보여 주고 넘어간다
+    if (skipping || finishing) {
         fadeOut += dt / (skipping ? 0.8f : kFadeEnd);
         if (fadeOut >= 1) running = false;
         return;
     }
+    if (block >= (int)scenes[scene].blocks.size()) return;   // 자막 없는 장면
     blockTime += dt;
     if (blockTime >= scenes[scene].blocks[block].duration) Advance();
 }
@@ -282,12 +294,15 @@ void Cinematic::Draw(int w, int h)
     DrawImage(scene, cf, sceneTime, w, h);
 
     // 2) 벽화 효과: 회반죽을 곱하기 혼합으로 덮고(밝은 곳은 그대로, 금·얼룩은 어둡게), 위아래 문양 띠, 가장자리 어둡게
+    //    plain(유물 복원 장면)이면 회반죽과 글자 뒤 어둡게는 빼고 문양 띠·가장자리만
     glEnable(GL_TEXTURE_2D);
-    glBlendFunc(GL_DST_COLOR, GL_ZERO);
-    glBindTexture(GL_TEXTURE_2D, plaster);
-    glColor4f(1, 1, 1, 1);
-    Quad(0, 0, W, H, 0, 0, W / 700.0f, H / 700.0f);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    if (!plain) {
+        glBlendFunc(GL_DST_COLOR, GL_ZERO);
+        glBindTexture(GL_TEXTURE_2D, plaster);
+        glColor4f(1, 1, 1, 1);
+        Quad(0, 0, W, H, 0, 0, W / 700.0f, H / 700.0f);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
     const float bandH = H * 0.045f;
     glBindTexture(GL_TEXTURE_2D, band);
     glColor4f(1, 1, 1, 1);
@@ -295,13 +310,16 @@ void Cinematic::Draw(int w, int h)
     Quad(0, H - bandH, W, H, 0, 0, rep, 1);
     Quad(0, 0, W, bandH, 0, 0, rep, 1);
     glDisable(GL_TEXTURE_2D);
-    Gradient(0, bandH, W, H * 0.40f, 0.78f, 0, true);                  // 자막 뒤 어둡게
-    Gradient(0, H - bandH - H * 0.16f, W, H - bandH, 0, 0.45f, true);  // 위쪽 어둡게 (장면 제목)
+    if (!plain) {
+        Gradient(0, bandH, W, H * 0.40f, 0.78f, 0, true);                  // 자막 뒤 어둡게
+        Gradient(0, H - bandH - H * 0.16f, W, H - bandH, 0, 0.45f, true);  // 위쪽 어둡게 (장면 제목)
+    }
     Gradient(0, 0, W * 0.12f, H, 0.55f, 0, false);                     // 왼쪽 가장자리
     Gradient(W, 0, W * 0.88f, H, 0.55f, 0, false);                     // 오른쪽 가장자리
 
-    // 3) 글자
+    // 3) 글자 (plain이면 없음)
     const Scene& sc = scenes[scene];
+    if (!plain) {
     const float titleA = Smooth01((sceneTime - 0.5f) / 1.0f) * (1 - Smooth01((sceneTime - 6.0f) / 1.5f));
     DrawLabel(sc.titleTex, W * 0.05f, H - bandH - sc.titleTex.h * k - H * 0.02f, k, titleA * cf, false);
     if (block < (int)sc.blocks.size() && blockTime > 0) {
@@ -316,6 +334,7 @@ void Cinematic::Draw(int w, int h)
         }
     }
     DrawLabel(hint, W - hint.w * k * 0.9f - W * 0.02f, bandH + H * 0.008f, k * 0.9f, 0.75f * (1 - fadeOut), false);
+    }
 
     // 4) 처음·끝 검은 화면
     if (fadeOut > 0) {
