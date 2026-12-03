@@ -1,0 +1,9 @@
+; 유물 복원 장면 — 깨어나는 아르고스의 눈 (UTF-8). 미노타우르스에게 이 유물을 전달하면 재생할 대본. 형식은 Story/opening.txt 맨 위 설명과 같다.
+; 자막 없이 그림만 보여 준다 (장면 제목만 표시).
+; 주의: 지금 Cinematic은 자막이 없는 장면에서 바로 끝나므로, 재생하려면 "자막 없는 장면은 몇 초 보여 주고 넘어가기"가 필요하다.
+
+== Images/story/fix_argos_1.jpg | 깨어나는 아르고스의 눈
+
+== Images/story/fix_argos_2.jpg | 깨어나는 아르고스의 눈
+
+== Images/story/fix_argos_3.jpg | 깨어나는 아르고스의 눈
