@@ -21,6 +21,8 @@ const std::vector<Ability>& RegisteredAbilities() { return Registry(); }
 
 namespace {
 const float kPickRange = 1.4f;       // 아이템을 주울 수 있는 거리
+const float kSkipHold  = 1.0f;       // 시네마틱 건너뛰기: Space를 이만큼(초) 누르고 있으면 건너뛴다
+const float kSkipShow  = 0.12f;      // 짧게 누를 때(다음 자막)는 원이 깜빡이지 않도록 이 시간 뒤부터 보인다
 // 단상: pedestal.dat는 분할 4 SOR — 아래 모서리 반지름 0.44, 위 모서리 0.31(높이 0.89), 윗면 가운데가 솟은 낮은 피라미드 (높이 약 1)
 const float kPedHeight = 0.85f;     // 게임에서의 단상 높이 (y 크기)
 const float kPedScale = 1.06f;      // 가로 크기 → 아래 한 변의 절반 = 0.44 × 1.06 / √2 ≈ 0.33
@@ -60,6 +62,10 @@ bool Game::Init()
     for (Item& it : items) it.model.Load(it.file);   // 없으면 임시 구로 그린다
     TextRender::Init();                              // Noto Serif KR (Fonts/)
     opening.Load("Story/opening.txt");               // 없으면 오프닝 없이 바로 시작
+    {   // 유물 복원 장면: 오프닝처럼 그리되 2.2배 빠르게, 글자·회반죽 효과 없이 그림만 (없으면 장면 없이 진행)
+        static const char* kFix[4] = { "Story/fix_lamp.txt", "Story/fix_hermes.txt", "Story/fix_argos.txt", "Story/fix_ariadne.txt" };   // items 순서
+        for (int i = 0; i < 4; ++i) restore[i].Load(kFix[i], 2.2f, true);
+    }
     if (!LoadMesh("Models/pedestal.dat", pedestal)) printf("단상 모델 없음: Models/pedestal.dat (단상 없이 진행)\n");
     LoadSettings();                                  // 감도·시야각·전체 화면 (없으면 기본값)
     Reset();
@@ -71,6 +77,7 @@ void Game::Reset()
 {
     maze.exitOpen = maze.hiddenOpen = maze.pitsPassable = false;
     maze.ResetFakeWalls();
+    restoreQueue.clear(); restoreNow = -1;
     viewDistance = 4.5f;
     xray = false;
     metMinotaur = false;
@@ -94,7 +101,7 @@ void Game::Reset()
         it.foundAt = -100;
     }
     time = 0;
-    message.clear();
+    message.clear(); messageQueue.clear();
 }
 
 World Game::MakeWorld(float dt) { return World{ *this, player, maze, viewDistance, xray, time, dt }; }
@@ -125,6 +132,19 @@ void Game::DrawSilhouette(char target, float r, float g, float b) const
 }
 void Game::ShowMessage(const std::string& text, float seconds) { message = text; messageTime = seconds; }
 
+namespace {
+// 한국어 조사 이/가: 마지막 글자(UTF-8 한글 음절)에 받침이 있으면 "이", 없으면 "가"
+const char* SubjectParticle(const std::string& word)
+{
+    if (word.size() < 3) return "가";
+    const unsigned char* p = (const unsigned char*)word.data() + word.size() - 3;
+    if ((p[0] & 0xF0) != 0xE0) return "가";
+    const int cp = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+    if (cp < 0xAC00 || cp > 0xD7A3) return "가";
+    return (cp - 0xAC00) % 28 ? "이" : "가";
+}
+}
+
 // ───────────── 입력 ─────────────
 void Game::KeyDown(unsigned char key)
 {
@@ -140,12 +160,9 @@ void Game::KeyDown(unsigned char key)
                   key == 13 || key == ' ' || key == 'e', key == 27);
         return;
     }
-    if (state == State::Prologue) {          // 오프닝: Space/Enter 다음 자막, Esc 두 번(2초 안에) 건너뛰기
-        if (key == 13 || key == ' ') opening.Next();
-        if (key == 27) {
-            if (skipArm > 0) { opening.Skip(); skipArm = 0; }
-            else skipArm = 2.0f;
-        }
+    if (Cinematic* c = CurrentCinematic()) {  // 오프닝: Space/Enter 다음 자막. 복원 장면은 짧게 눌러 넘기지 않는다. 둘 다 Space를 길게 누르면 건너뛰기
+        if ((key == 13 || key == ' ') && state != State::Restore) c->Next();
+        if (key == ' ') { skipHeld = true; skipHold = 0; }
         return;
     }
     if (state != State::Play) return;
@@ -155,7 +172,19 @@ void Game::KeyDown(unsigned char key)
     for (const Ability& a : RegisteredAbilities()) if (a.onKey && IsDelivered(a.item)) a.onKey(w, key);
 }
 
-void Game::KeyUp(unsigned char key) { keys[(unsigned char)std::tolower(key)] = false; }
+void Game::KeyUp(unsigned char key)
+{
+    keys[(unsigned char)std::tolower(key)] = false;
+    if (key == ' ') { skipHeld = false; skipHold = 0; }   // 1초 전에 떼면 건너뛰지 않는다
+}
+
+Cinematic* Game::CurrentCinematic()
+{
+    if (screen != Screen::None) return nullptr;
+    if (state == State::Prologue) return &opening;
+    if (state == State::Restore && restoreNow >= 0) return &restore[restoreNow];
+    return nullptr;
+}
 
 void Game::SpecialDown(int key)
 {
@@ -283,7 +312,7 @@ void Game::Activate(Act a, int side)
     switch (a) {
     case Act::NewGame:
         screen = Screen::None;
-        if (opening.Loaded()) { state = State::Prologue; skipArm = 0; opening.Start(); }
+        if (opening.Loaded()) { state = State::Prologue; skipHeld = false; skipHold = 0; opening.Start(); }
         else BeginPlay();
         break;
     case Act::Continue: if (!LoadGame()) menuNote = "저장된 게임을 읽지 못했습니다."; break;
@@ -395,12 +424,19 @@ void Game::Interact()
         for (Item& it : items) {
             if (!it.carried) continue;
             it.carried = false; it.delivered = true; any = true;
-            // 기본 메시지를 먼저 띄우고, 능력 코드(onUnlock)가 자기 메시지로 바꿀 수 있게 한다
-            ShowMessage(std::string(it.name) + " 수리 완료! 이제 유물의 힘을 쓸 수 있습니다.");
-            if (it.letter == 'T') { maze.exitOpen = true; ShowMessage("출구가 열렸습니다. 빛나는 실을 따라가세요."); }
+            if (restore[&it - items].Loaded()) restoreQueue.push_back((int)(&it - items));   // 복원 장면 예약
+            if (it.letter == 'T') maze.exitOpen = true;
             for (const Ability& a : RegisteredAbilities()) if (a.item == it.letter && a.onUnlock) a.onUnlock(w);
+            // 메시지는 유물마다 하나: "○○이 복원되었습니다." + 쓰는 키 (능력 코드가 띄운 기믹 설명은 쓰지 않는다)
+            // 등불은 키 없이 저절로 효과가 나므로 복원 문구만
+            const char* key = it.letter == 'H' ? "Shift" : it.letter == 'A' ? "Q" : it.letter == 'T' ? "T" : nullptr;
+            std::string text = std::string(it.name) + SubjectParticle(it.name) + " 복원되었습니다.";
+            if (key) text += std::string("\n") + key + "를 눌러 사용할 수 있습니다.";
+            messageQueue.push_back({ text, 4.0f });
         }
-        if (!any) ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
+        if (any) { message.clear(); messageTime = 0; }   // 능력 코드가 띄운 메시지는 지우고, 대기열의 복원 문구가 차례로 나온다 (복원 장면이 있으면 끝난 뒤에)
+        else ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
+        if (!restoreQueue.empty()) PlayNextRestore();   // 수리 장면을 보여 준 뒤 게임으로 (메시지는 그 뒤에 보인다)
         return;
     }
     // 2) 가까운 아이템 줍기
@@ -426,6 +462,22 @@ void Game::BeginPlay()
     glutSetCursor(GLUT_CURSOR_NONE);
 }
 
+// 유물 복원 장면: 대기열에서 하나씩 꺼내 재생하고, 다 끝나면 게임으로 돌아간다
+void Game::PlayNextRestore()
+{
+    if (restoreQueue.empty()) {
+        restoreNow = -1;
+        state = State::Play;
+        mouseCentered = false;               // 장면 동안 움직인 마우스로 시점이 튀지 않게
+        return;
+    }
+    restoreNow = restoreQueue.front();
+    restoreQueue.erase(restoreQueue.begin());
+    restore[restoreNow].Start();
+    state = State::Restore;
+    skipHeld = false; skipHold = 0;          // 앞 장면을 건너뛸 때 누른 Space가 다음 장면까지 건너뛰지 않게
+}
+
 // 개발자 모드 (시작 화면에서 0926): 오프닝을 건너뛰고 처음 위치에서 새로 시작하되, 유물 4개를 모두 든 채로.
 // 창살 앞에서 E로 직접 전달해야 능력이 생긴다 (전달·능력 흐름을 빨리 시험하려는 용도). 미노타우르스와의 첫 대화도 그대로 남긴다
 void Game::DevStart()
@@ -438,14 +490,25 @@ void Game::DevStart()
 void Game::Update(float dt)
 {
     lastDt = dt;
+    if (Cinematic* c = CurrentCinematic()) {  // Space를 kSkipHold초 누르고 있으면 건너뛰기 (한 번만)
+        if (skipHeld && (skipHold += dt) >= kSkipHold) { c->Skip(); skipHeld = false; skipHold = 0; }
+    }
     if (state == State::Prologue) {
-        if (skipArm > 0) skipArm -= dt;
         opening.Update(dt);
         if (!opening.Running()) BeginPlay();
         return;
     }
+    if (state == State::Restore) {
+        restore[restoreNow].Update(dt);
+        if (!restore[restoreNow].Running()) PlayNextRestore();
+        return;
+    }
     if (state != State::Play || screen != Screen::None) { lastDt = 0; return; }   // 메뉴가 열려 있으면 시간·능력·메시지 모두 멈춘다
     if (messageTime > 0) messageTime -= dt;
+    if (messageTime <= 0 && !messageQueue.empty()) {     // 메시지가 끝나면 대기열의 다음 메시지
+        ShowMessage(messageQueue.front().first, messageQueue.front().second);
+        messageQueue.erase(messageQueue.begin());
+    }
     time += dt;
     const float startX = player.x, startZ = player.z;   // 헤드 밥: 이번 프레임에 실제로 움직인 거리를 잰다
     maze.hiddenOpen = IsDelivered('A');                  // 아르고스의 눈을 전달한 뒤로는 가짜 벽을 지나갈 수 있다
@@ -622,19 +685,23 @@ void Game::DrawMinotaur() const
     glPopMatrix();
 }
 
+// 시네마틱 건너뛰기 원: Space를 누르고 있는 정도를 넘긴다. 짧게 누를 때(kSkipShow 전)는 보이지 않고, 나타날 때 살짝 페이드 인
+void Game::UpdateSkipRing()
+{
+    Cinematic* c = CurrentCinematic();
+    if (!c) return;
+    const bool show = skipHeld && skipHold >= kSkipShow;
+    c->SetSkipRing(skipHold / kSkipHold, show ? std::min(1.0f, (skipHold - kSkipShow) / 0.15f) : 0.0f);
+}
+
 void Game::Draw(int w, int h)
 {
     if (state == State::Prologue) {
+        UpdateSkipRing();
         opening.Draw(w, h);
-        if (skipArm > 0) {                   // Esc를 한 번 눌렀을 때: 한 번 더 누르면 건너뛴다는 안내
-            glMatrixMode(GL_PROJECTION); glLoadIdentity(); gluOrtho2D(0, w, 0, h);
-            glMatrixMode(GL_MODELVIEW); glLoadIdentity();
-            glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
-            Hud::KeyHint(w / 2.0f, h - 80.0f, "Esc", "한 번 더 누르면 오프닝을 건너뜁니다");
-            glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
-        }
         return;
     }
+    if (state == State::Restore) { UpdateSkipRing(); restore[restoreNow].Draw(w, h); return; }
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (state == State::Play) {

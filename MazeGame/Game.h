@@ -48,7 +48,7 @@ public:
     bool   xray = false;                 // 투시 (아르고스의 눈 능력이 켠다)
 
 private:
-    enum class State { Title, Prologue, Play, Clear };
+    enum class State { Title, Prologue, Play, Restore, Clear };   // Restore: 유물 복원 장면 재생 중
     struct Item {
         char letter; const char* name; const char* file; float height; float color[3];
         ItemModel model;
@@ -93,7 +93,10 @@ private:
     std::string askText; std::function<void()> askYes; Screen askBack = Screen::None; int askBackSel = 0;
     std::string menuNote;                // 메뉴 위의 짧은 알림 (예: "저장했습니다.")
     Menu::Layout menuLayout;             // 마지막으로 그린 메뉴 위치 (마우스 판정)
-    float skipArm = 0;                   // 오프닝에서 Esc를 한 번 누른 뒤 남은 시간 (그 안에 또 누르면 건너뛰기)
+    float skipHold = 0;                  // 시네마틱에서 Space를 누르고 있는 시간 (kSkipHold초가 되면 건너뛰기)
+    bool  skipHeld = false;              // 시네마틱에서 Space를 누르고 있는 중
+    Cinematic* CurrentCinematic();       // 지금 재생 중인 시네마틱 (오프닝·복원 장면), 없으면 nullptr
+    void  UpdateSkipRing();              // Space를 길게 누르는 정도를 지금 시네마틱에 넘긴다 (원은 Cinematic이 안내 글자 옆에 그림)
     std::string cheatKeys;               // 시작 화면에서 누른 숫자 (최근 4개). "0926"이면 개발자 모드 (이스터에그)
 
     // ── 설정: %LOCALAPPDATA%\MinotaurLabyrinth\settings.txt, 다음 실행에도 유지 ──
@@ -105,6 +108,10 @@ private:
 
     State state = State::Title;
     Cinematic opening;                   // 오프닝 시네마틱 (Story/opening.txt)
+    Cinematic restore[4];                // 유물 복원 장면 (Story/fix_<유물>.txt, items와 같은 순서). 글자 없이 그림만, 빠르게
+    std::vector<int> restoreQueue;       // 재생할 복원 장면 (한꺼번에 여러 개를 전달하면 하나씩 이어서)
+    int   restoreNow = -1;               // 지금 재생 중인 복원 장면
+    void  PlayNextRestore();             // 대기열의 다음 장면 재생, 없으면 게임으로 돌아간다
     Item  items[4] = {
         { 'L', "등불",             "Models/lamp.item",    0.60f, { 1.0f, 0.75f, 0.35f } },
         { 'H', "헤르메스의 신발",  "Models/hermes.item",  0.40f, { 0.95f, 0.85f, 0.55f } },
@@ -119,6 +126,7 @@ private:
     Mesh  pedestal;                      // 아이템 단상 (Models/pedestal.dat, 분할 4인 SOR)
     float time = 0, lastDt = 0;
     std::string message; float messageTime = 0;
+    std::vector<std::pair<std::string, float>> messageQueue;   // 지금 메시지가 끝나면 차례로 띄울 메시지 (글, 초)
     bool keys[256] = {}, special[512] = {};
     bool mouseCentered = false;
     bool quit = false;
