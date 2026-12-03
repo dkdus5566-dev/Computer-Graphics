@@ -527,7 +527,8 @@ void Game::UpdateAudio(float dt)
     if ((ambientTimer -= dt) <= 0) {
         static const char* kAmb[] = { "amb_eerie", "amb_maze", "amb_stone1", "amb_stone2", "amb_dust", "amb_drip1", "amb_drip2", "amb_music" };
         const int i = SoundRand(8);
-        Sound::Play(kAmb[i], i == 7 ? 0.5f : 0.7f, true);
+        const bool drip = (i == 5 || i == 6);   // 물방울은 다른 미로 소리의 40%
+        Sound::Play(kAmb[i], i == 7 ? 0.5f : drip ? 0.28f : 0.7f, true);
         ambientTimer = 20 + SoundRand(21) + (i == 7 ? 100.0f : 0.0f);   // 배경음악(113초)이면 끝날 때까지 기다린다
     }
 }
