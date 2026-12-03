@@ -61,6 +61,10 @@ bool Game::Init()
     if (!maze.Load("Maps/maze.txt")) return false;
     maze.Build();
     for (Item& it : items) it.model.Load(it.file);   // 없으면 임시 구로 그린다
+    keyItem.model.Load(keyItem.file);
+    lockModel.Load("Models/lock.item");              // 없으면 자물쇠 없이 그린다
+    ending[0].Load("Story/ending1.txt");             // 엔딩: 오프닝처럼 자막과 함께 (없으면 바로 탈출 화면)
+    ending[1].Load("Story/ending2.txt");
     TextRender::Init();                              // Noto Serif KR (Fonts/)
     opening.Load("Story/opening.txt");               // 없으면 오프닝 없이 바로 시작
     {   // 유물 복원 장면: 오프닝처럼 그리되 2.2배 빠르게, 글자·회반죽 효과 없이 그림만 (없으면 장면 없이 진행)
@@ -106,6 +110,11 @@ void Game::Reset()
         it.carried = it.delivered = false;
         it.foundAt = -100;
     }
+    keyItem.onMap = maze.Find('K', c, r);
+    if (keyItem.onMap) maze.CellCenter(c, r, keyItem.x, keyItem.z);
+    keyItem.carried = keyItem.delivered = false;
+    keyItem.foundAt = -100;
+    endingNow = -1;
     time = 0;
     message.clear(); messageQueue.clear();
 }
@@ -122,6 +131,8 @@ bool Game::ItemPosition(char item, float& x, float& z) const
 bool Game::IsCarried(char item) const   { for (const Item& it : items) if (it.letter == item) return it.carried; return false; }
 bool Game::IsDelivered(char item) const { for (const Item& it : items) if (it.letter == item) return it.delivered; return false; }
 bool Game::MinotaurPosition(float& x, float& z) const { x = minoX; z = minoZ; return hasMinotaur; }
+bool Game::AllDelivered() const { return std::all_of(std::begin(items), std::end(items), [](const Item& it) { return it.delivered; }); }
+bool Game::CarriesRelic() const { return std::any_of(std::begin(items), std::end(items), [](const Item& it) { return it.carried; }); }
 
 // 실루엣: 조명을 끄고 안개를 "완전히 짙게"(시작 −2, 끝 −1 → 모든 픽셀이 안개 끝 너머) 켜면 모델 색과 상관없이
 // 모든 픽셀이 안개색 한 가지가 된다. 깊이 검사를 꺼 벽 뒤에서도 보이고, 더하기 혼합(GL_ONE, GL_ONE)이라 색이 곧 밝기다
@@ -166,7 +177,7 @@ void Game::KeyDown(unsigned char key)
                   key == 13 || key == ' ' || key == 'e', key == 27);
         return;
     }
-    if (Cinematic* c = CurrentCinematic()) {  // 오프닝: Space/Enter 다음 자막. 복원 장면은 짧게 눌러 넘기지 않는다. 둘 다 Space를 길게 누르면 건너뛰기
+    if (Cinematic* c = CurrentCinematic()) {  // 오프닝·엔딩: Space/Enter 다음 자막. 복원 장면은 짧게 눌러 넘기지 않는다. 모두 Space를 길게 누르면 건너뛰기
         if ((key == 13 || key == ' ') && state != State::Restore) c->Next();
         if (key == ' ') { skipHeld = true; skipHold = 0; }
         return;
@@ -189,6 +200,7 @@ Cinematic* Game::CurrentCinematic()
     if (screen != Screen::None) return nullptr;
     if (state == State::Prologue) return &opening;
     if (state == State::Restore && restoreNow >= 0) return &restore[restoreNow];
+    if (state == State::Ending && endingNow >= 0) return &ending[endingNow];
     return nullptr;
 }
 
@@ -418,7 +430,8 @@ void Game::DrawMenu(int w, int h)
     case Screen::Pause:    title = "일시정지"; footer = nav + "   ·   Esc 계속하기"; break;
     case Screen::Settings: title = "설정"; footer = "↑ ↓ 고르기   ·   ← → 값 바꾸기   ·   Esc 돌아가기"; break;
     case Screen::Confirm:  title = "확인"; body = askText; footer = "← → 또는 ↑ ↓ 고르기   ·   Enter 선택   ·   Esc 아니오"; break;
-    case Screen::Clear:    title = "미궁을 탈출했습니다!"; body = "빛나는 실을 따라 마침내 미궁 밖으로 나왔습니다."; footer = nav; break;
+    case Screen::Clear:    title = "미궁을 탈출했습니다!"; footer = nav;
+                           body = endingNow == 1 ? "미노타우르스와 함께 미궁 밖으로 나왔습니다." : "빛나는 실을 따라 마침내 미궁 밖으로 나왔습니다."; break;
     default: break;
     }
     menuLayout = Menu::Draw(w, h, title, body, entries, selected, footer, cy, style);
@@ -456,6 +469,10 @@ void Game::Interact()
             Sound::Play("repair");                                                   // 수리 소리 (복원 장면과 함께)
             if (!restoreQueue.empty() && restoreQueue.front() == 0) Sound::Play("repair_lamp", 0.8f);   // 등불(items[0])이면 함께
         }
+        else if (keyItem.carried) {     // 열쇠: 유물을 모두 되찾은 뒤에만 자물쇠를 연다 → 엔딩 2 (함께 찾은 자유)
+            if (AllDelivered()) { keyItem.carried = false; keyItem.delivered = true; StartEnding(1); return; }
+            ShowMessage("“그것은… 이 감옥의 열쇠로구나.\n허나 아직 되찾지 못한 유물이 남아 있다. 유물을 모두 되찾아 오너라.”", 5.0f);
+        }
         else ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
         if (!restoreQueue.empty()) PlayNextRestore();   // 수리 장면을 보여 준 뒤 게임으로 (메시지는 그 뒤에 보인다)
         return;
@@ -470,6 +487,12 @@ void Game::Interact()
             Sound::Play(SoundRand(2) ? "pickup2" : "pickup1");
             return;
         }
+    }
+    if (keyItem.onMap && !keyItem.carried && !keyItem.delivered && std::hypot(player.x - keyItem.x, player.z - keyItem.z) < kPickRange) {
+        keyItem.carried = true;
+        keyItem.foundAt = time;
+        ShowMessage("감옥의 열쇠 발견\n창살 앞으로 돌아가 자물쇠를 여세요.");
+        Sound::Play(SoundRand(2) ? "pickup2" : "pickup1");
     }
 }
 
@@ -500,13 +523,34 @@ void Game::PlayNextRestore()
     skipHeld = false; skipHold = 0;          // 앞 장면을 건너뛸 때 누른 Space가 다음 장면까지 건너뛰지 않게
 }
 
+// 엔딩: 0 = 열쇠를 쓰지 않고 출구로 나감 (홀로 찾은 자유), 1 = 열쇠로 자물쇠를 엶 (함께 찾은 자유).
+// 오프닝과 같은 속도로 자막과 함께 재생하고, 끝나면(또는 Space 길게 눌러 건너뛰면) 탈출 화면
+void Game::StartEnding(int i)
+{
+    endingNow = i;
+    Sound::Play("escape");
+    message.clear(); messageTime = 0; messageQueue.clear();
+    if (!ending[i].Loaded()) { FinishGame(); return; }
+    ending[i].Start();
+    state = State::Ending;
+    skipHeld = false; skipHold = 0;
+}
+
+void Game::FinishGame()
+{
+    state = State::Clear;
+    OpenMenu(Screen::Clear);
+    glutSetCursor(GLUT_CURSOR_LEFT_ARROW);
+}
+
 // 개발자 모드 (시작 화면에서 0926): 오프닝을 건너뛰고 처음 위치에서 새로 시작하되, 유물 4개를 모두 든 채로.
 // 창살 앞에서 E로 직접 전달해야 능력이 생긴다 (전달·능력 흐름을 빨리 시험하려는 용도). 미노타우르스와의 첫 대화도 그대로 남긴다
 void Game::DevStart()
 {
     BeginPlay();
     for (Item& it : items) { it.carried = true; it.delivered = false; it.foundAt = time; }
-    ShowMessage("개발자 모드 · 유물 4개를 모두 들고 시작합니다.\n창살 앞에서 미노타우르스에게 건네면 능력이 생깁니다.", 6.0f);
+    keyItem.carried = true; keyItem.foundAt = time;
+    ShowMessage("개발자 모드 · 유물 4개와 열쇠를 들고 시작합니다.\n창살 앞에서 미노타우르스에게 건네면 능력이 생기고, 한 번 더 E를 누르면 자물쇠를 엽니다.", 6.0f);
 }
 
 // ───────────── 소리 ─────────────
@@ -567,6 +611,11 @@ void Game::Update(float dt)
         if (!restore[restoreNow].Running()) PlayNextRestore();
         return;
     }
+    if (state == State::Ending) {
+        ending[endingNow].Update(dt);
+        if (!ending[endingNow].Running()) FinishGame();
+        return;
+    }
     if (state != State::Play || screen != Screen::None) { lastDt = 0; return; }   // 메뉴가 열려 있으면 시간·능력·메시지 모두 멈춘다
     if (messageTime > 0) messageTime -= dt;
     if (messageTime <= 0 && !messageQueue.empty()) {     // 메시지가 끝나면 대기열의 다음 메시지
@@ -609,12 +658,7 @@ void Game::Update(float dt)
     // 출구 칸에 들어가면 탈출
     int c, r, pc, pr;
     maze.CellOf(player.x, player.z, pc, pr);
-    if (maze.exitOpen && maze.Find('X', c, r) && c == pc && r == pr) {
-        state = State::Clear;
-        Sound::Play("escape");
-        OpenMenu(Screen::Clear);
-        glutSetCursor(GLUT_CURSOR_LEFT_ARROW);
-    }
+    if (maze.exitOpen && maze.Find('X', c, r) && c == pc && r == pr) StartEnding(0);   // 열쇠를 쓰지 않고 나가면 엔딩 1
 }
 
 // 가짜 벽: 몸(원)이 칸 상자에 닿으면 사라지기 시작해 kFakeFade초 동안 투명해지고, 다 사라지면 다시 생기지 않는다
@@ -717,7 +761,8 @@ void Game::DrawPedestal(float x, float z) const
 void Game::PushOutOfPedestals()
 {
     if (pedestal.Empty()) return;
-    for (const Item& it : items) {
+    for (int i = 0; i <= 4; ++i) {           // 유물 4개 + 열쇠
+        const Item& it = i < 4 ? items[i] : keyItem;
         if (!it.onMap) continue;
         const float nx = std::clamp(player.x, it.x - kPedHalf, it.x + kPedHalf);
         const float nz = std::clamp(player.z, it.z - kPedHalf, it.z + kPedHalf);
@@ -726,6 +771,24 @@ void Game::PushOutOfPedestals()
         if (d < 1e-4f) { dx = player.x - it.x; dz = player.z - it.z; d = std::max(std::hypot(dx, dz), 1e-4f); }   // 중심이 안에 들어간 경우
         player.Move(maze, dx / d * (player.radius - d + 1e-3f), dz / d * (player.radius - d + 1e-3f));
     }
+}
+
+// 자물쇠: 창살 칸 가운데(기둥 줄)에서 플레이어 쪽(미노타우르스 반대쪽)으로 조금 나와, 바깥을 향해 높이 약 1에 걸려 있다.
+// lock.item은 앞면이 +z → 창살에서 바깥을 향하는 방향 (dx, dz)으로 돌린다 (yaw = atan2(dx, dz))
+void Game::DrawLock() const
+{
+    if (!hasMinotaur || !lockModel.Loaded() || keyItem.delivered) return;
+    float dx = barsX - minoX, dz = barsZ - minoZ;
+    const float d = std::max(std::hypot(dx, dz), 1e-4f); dx /= d; dz /= d;
+    glPushMatrix();
+    glTranslatef(barsX + dx * 0.09f, 0.82f, barsZ + dz * 0.09f);
+    glRotatef(std::atan2(dx, dz) * 180.0f / (float)M_PI, 0, 1, 0);
+    const Vec3& a = lockModel.boundsMin; const Vec3& b = lockModel.boundsMax;
+    const float k = 0.36f / std::max(b.y - a.y, 1e-4f);      // 높이 0.36
+    glScalef(k, k, k);
+    glTranslatef(-(a.x + b.x) / 2, -a.y, -a.z);              // 뒷면이 창살 기둥에 닿게
+    lockModel.DrawOpaque();
+    glPopMatrix();
 }
 
 // 임시 미노타우르스: 미노타우르스 SOR 모델이 생기면 .item으로 바꾼다
@@ -769,6 +832,7 @@ void Game::Draw(int w, int h)
         return;
     }
     if (state == State::Restore) { UpdateSkipRing(); restore[restoreNow].Draw(w, h); return; }
+    if (state == State::Ending)  { UpdateSkipRing(); ending[endingNow].Draw(w, h); return; }
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (state == State::Play) {
@@ -809,11 +873,15 @@ void Game::Draw(int w, int h)
         // 1) 불투명한 것 → 2) 반투명한 것 (깊이 버퍼를 먼저 채워야 투명한 것 뒤가 올바르게 가려진다)
         maze.Draw(time);
         for (const Item& it : items) if (it.onMap) DrawPedestal(it.x, it.z);   // 아이템을 가져가도 단상은 남는다
+        if (keyItem.onMap) DrawPedestal(keyItem.x, keyItem.z);
         for (const Item& it : items) DrawItem(it, false);
+        DrawItem(keyItem, false);
         DrawMinotaur();
+        DrawLock();
         World wd = MakeWorld(lastDt);
         for (const Ability& a : RegisteredAbilities()) if (a.drawWorld && IsDelivered(a.item)) a.drawWorld(wd);
         for (const Item& it : items) DrawItem(it, true);
+        DrawItem(keyItem, true);
         maze.DrawTransparent(time);
         // 반투명 벽까지 그린 뒤: 능력의 겹쳐 그리기 (아르고스의 눈 음파·실루엣처럼 벽 위에 보여야 하는 것)
         for (const Ability& a : RegisteredAbilities()) if (a.drawOverlay && IsDelivered(a.item)) a.drawOverlay(wd);
@@ -860,9 +928,11 @@ void Game::DrawHud(int w, int h)
         // 상호작용 안내: 키 배지 + 설명 (화면 아래쪽 1/3 지점)
         std::string hint;
         if (NearBars()) {
-            const bool hasRelic = std::any_of(std::begin(items), std::end(items), [](const Item& it) { return it.carried; });
-            hint = metMinotaur && hasRelic ? "미노타우르스에게 유물 건네기" : "미노타우르스와 대화하기";
+            const bool hasRelic = CarriesRelic();
+            hint = metMinotaur && hasRelic ? "미노타우르스에게 유물 건네기"
+                 : metMinotaur && keyItem.carried ? "열쇠로 자물쇠 열기" : "미노타우르스와 대화하기";
         }
+        if (keyItem.onMap && !keyItem.carried && !keyItem.delivered && std::hypot(player.x - keyItem.x, player.z - keyItem.z) < kPickRange) hint = "감옥의 열쇠 줍기";
         for (const Item& it : items)
             if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string(it.name) + " 줍기";
         if (!hint.empty() && screen == Screen::None) Hud::KeyHint(w / 2.f, h * 0.30f, "E", hint);
@@ -1007,7 +1077,7 @@ void Game::DrawMinimap(int w, int h)
 
 // ───────────── 저장·불러오기 ─────────────
 // 텍스트 파일 한 개. 줄마다 "이름 값". 버전이 다르거나 읽을 수 없는 줄은 무시한다.
-//   version 1 / player x z yaw pitch / met 0|1 / item L carried delivered ...
+//   version 1 / player x z yaw pitch / met 0|1 / item L carried delivered ... (item K = 감옥의 열쇠)
 // 위치는 마지막으로 안전했던 곳(safeX, safeZ)을 저장한다 → 대쉬 중 구덩이 위에서 저장해도 안전한 곳에서 시작
 std::string Game::DataDir()
 {
@@ -1077,6 +1147,7 @@ bool Game::SaveGame()
     std::fprintf(f, "player %.4f %.4f %.3f %.3f\n", safeX, safeZ, player.yaw, player.pitch);
     std::fprintf(f, "met %d\n", metMinotaur ? 1 : 0);
     for (const Item& it : items) std::fprintf(f, "item %c %d %d\n", it.letter, it.carried ? 1 : 0, it.delivered ? 1 : 0);
+    std::fprintf(f, "item K %d %d\n", keyItem.carried ? 1 : 0, keyItem.delivered ? 1 : 0);   // 열쇠 (예전 저장 파일에는 없음 → 처음 상태)
     for (int r = 0; r < maze.Rows(); ++r)                    // 사라지기 시작한 가짜 벽 (불러오면 사라진 상태)
         for (int c = 0; c < maze.Cols(); ++c)
             if (maze.At(c, r) == '%' && maze.FakeAlpha(c, r) < 1.0f) std::fprintf(f, "fakegone %d %d\n", c, r);
@@ -1100,6 +1171,7 @@ bool Game::LoadGame()
             char letter = 0; int carried = 0, delivered = 0;
             std::fscanf(f, " %c %d %d", &letter, &carried, &delivered);
             for (Item& it : items) if (it.letter == letter) { it.carried = carried != 0; it.delivered = delivered != 0; }
+            if (letter == 'K') { keyItem.carried = carried != 0; keyItem.delivered = delivered != 0; }
         }
         else if (k == "fakegone") { int c = 0, r = 0; std::fscanf(f, "%d %d", &c, &r); maze.SetFakeAlpha(c, r, 0.0f); }
     }
@@ -1130,6 +1202,8 @@ bool Game::LoadGame()
 //   찾은 유물(들고 있음): 원래 색 / 전달한 유물: 원래 색 + 금색 고리
 std::string Game::Objective() const
 {
+    if (metMinotaur && keyItem.carried && !CarriesRelic())
+        return AllDelivered() ? "열쇠로 창살의 자물쇠를 열어라" : "남은 유물을 찾아 미노타우르스에게 가져가라";
     if (maze.exitOpen) return "빛나는 실을 따라 출구로 가라";
     if (!metMinotaur) return "창살 너머의 존재를 찾아 말을 걸어라";
     for (const Item& it : items) if (it.carried) return "유물을 미노타우르스에게 가져가라";

@@ -48,7 +48,7 @@ public:
     bool   xray = false;                 // 투시 (아르고스의 눈 능력이 켠다)
 
 private:
-    enum class State { Title, Prologue, Play, Restore, Clear };   // Restore: 유물 복원 장면 재생 중
+    enum class State { Title, Prologue, Play, Restore, Ending, Clear };   // Restore: 유물 복원 장면, Ending: 엔딩 시네마틱 재생 중
     struct Item {
         char letter; const char* name; const char* file; float height; float color[3];
         ItemModel model;
@@ -122,12 +122,23 @@ private:
     unsigned soundRng = 12345;           // 소리 고르기용 난수
     int   SoundRand(int n);              // 0 ~ n-1
     void  PlayNextRestore();             // 대기열의 다음 장면 재생, 없으면 게임으로 돌아간다
+    Cinematic ending[2];                 // 엔딩 시네마틱: 0 = 혼자 탈출 (Story/ending1.txt), 1 = 열쇠로 미노타우르스를 풀어 줌 (Story/ending2.txt)
+    int   endingNow = -1;                // 재생 중이거나 마지막으로 본 엔딩 (탈출 화면 문구)
+    void  StartEnding(int i);            // 엔딩 시네마틱을 재생하고, 끝나면 FinishGame
+    void  FinishGame();                  // 탈출 화면
+    bool  AllDelivered() const;          // 유물 4개를 모두 전달했는가
+    bool  CarriesRelic() const;          // 유물을 하나라도 들고 있는가
     Item  items[4] = {
         { 'L', "등불",             "Models/lamp.item",    0.60f, { 1.0f, 0.75f, 0.35f } },
         { 'H', "헤르메스의 신발",  "Models/hermes.item",  0.40f, { 0.95f, 0.85f, 0.55f } },
         { 'A', "아르고스의 눈",     "Models/argos.item",   0.50f, { 0.45f, 0.75f, 1.0f } },
         { 'T', "아리아드네의 실타래", "Models/ariadne.item", 0.50f, { 0.95f, 0.35f, 0.35f } },
     };
+    // 감옥의 열쇠: 유물 4칸·복원 장면과 따로 관리하는 다섯 번째 물건 (지도의 K). carried = 들고 있음, delivered = 자물쇠를 엶
+    // 그림자 퍼즐이 생기면 퍼즐을 풀었을 때 나타나게 바꾼다
+    Item  keyItem = { 'K', "감옥의 열쇠", "Models/key.item", 0.50f, { 0.85f, 0.60f, 0.30f } };
+    ItemModel lockModel;                 // 창살에 걸린 자물쇠 (Models/lock.item)
+    void  DrawLock() const;
     float minoX = 0, minoZ = 0, barsX = 0, barsZ = 0;   // 미노타우르스와 창살 위치
     bool  hasMinotaur = false, metMinotaur = false;
     float safeX = 0, safeZ = 0;          // 마지막으로 안전했던 위치 (구덩이에 떨어지면 여기로)
