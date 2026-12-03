@@ -179,7 +179,7 @@ bool Cinematic::Load(const char* scriptPath, float paceScale, bool plainLook)
         }
     }
     {
-        hint = TextRender::Make(L"", L"Space  다음      Esc 두 번  건너뛰기", 20, 520, false, 0xC8E6DCC8);
+        hint = TextRender::Make(L"", L"Space  다음      길게 눌러  건너뛰기", 20, 520, false, 0xC8E6DCC8);
     }
     plaster = MakePlaster();
     band = MakeBand();

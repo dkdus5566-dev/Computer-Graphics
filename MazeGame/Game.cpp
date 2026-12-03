@@ -21,6 +21,8 @@ const std::vector<Ability>& RegisteredAbilities() { return Registry(); }
 
 namespace {
 const float kPickRange = 1.4f;       // 아이템을 주울 수 있는 거리
+const float kSkipHold  = 1.0f;       // 시네마틱 건너뛰기: Space를 이만큼(초) 누르고 있으면 건너뛴다
+const float kSkipShow  = 0.12f;      // 짧게 누를 때(다음 자막)는 원이 깜빡이지 않도록 이 시간 뒤부터 보인다
 // 단상: pedestal.dat는 분할 4 SOR — 아래 모서리 반지름 0.44, 위 모서리 0.31(높이 0.89), 윗면 가운데가 솟은 낮은 피라미드 (높이 약 1)
 const float kPedHeight = 0.85f;     // 게임에서의 단상 높이 (y 크기)
 const float kPedScale = 1.06f;      // 가로 크기 → 아래 한 변의 절반 = 0.44 × 1.06 / √2 ≈ 0.33
@@ -158,17 +160,9 @@ void Game::KeyDown(unsigned char key)
                   key == 13 || key == ' ' || key == 'e', key == 27);
         return;
     }
-    if (state == State::Prologue) {          // 오프닝: Space/Enter 다음 자막, Esc 두 번(2초 안에) 건너뛰기
-        if (key == 13 || key == ' ') opening.Next();
-        if (key == 27) {
-            if (skipArm > 0) { opening.Skip(); skipArm = 0; }
-            else skipArm = 2.0f;
-        }
-        return;
-    }
-    if (state == State::Restore) {           // 유물 복원 장면: Space/Enter 다음 그림, Esc 이 장면 건너뛰기
-        if (key == 13 || key == ' ') restore[restoreNow].Next();
-        if (key == 27) restore[restoreNow].Skip();
+    if (Cinematic* c = CurrentCinematic()) {  // 오프닝·복원 장면: Space/Enter 다음 자막(그림), Space를 길게 누르면 건너뛰기
+        if (key == 13 || key == ' ') c->Next();
+        if (key == ' ') { skipHeld = true; skipHold = 0; }
         return;
     }
     if (state != State::Play) return;
@@ -178,7 +172,19 @@ void Game::KeyDown(unsigned char key)
     for (const Ability& a : RegisteredAbilities()) if (a.onKey && IsDelivered(a.item)) a.onKey(w, key);
 }
 
-void Game::KeyUp(unsigned char key) { keys[(unsigned char)std::tolower(key)] = false; }
+void Game::KeyUp(unsigned char key)
+{
+    keys[(unsigned char)std::tolower(key)] = false;
+    if (key == ' ') { skipHeld = false; skipHold = 0; }   // 1초 전에 떼면 건너뛰지 않는다
+}
+
+Cinematic* Game::CurrentCinematic()
+{
+    if (screen != Screen::None) return nullptr;
+    if (state == State::Prologue) return &opening;
+    if (state == State::Restore && restoreNow >= 0) return &restore[restoreNow];
+    return nullptr;
+}
 
 void Game::SpecialDown(int key)
 {
@@ -306,7 +312,7 @@ void Game::Activate(Act a, int side)
     switch (a) {
     case Act::NewGame:
         screen = Screen::None;
-        if (opening.Loaded()) { state = State::Prologue; skipArm = 0; opening.Start(); }
+        if (opening.Loaded()) { state = State::Prologue; skipHeld = false; skipHold = 0; opening.Start(); }
         else BeginPlay();
         break;
     case Act::Continue: if (!LoadGame()) menuNote = "저장된 게임을 읽지 못했습니다."; break;
@@ -469,6 +475,7 @@ void Game::PlayNextRestore()
     restoreQueue.erase(restoreQueue.begin());
     restore[restoreNow].Start();
     state = State::Restore;
+    skipHeld = false; skipHold = 0;          // 앞 장면을 건너뛸 때 누른 Space가 다음 장면까지 건너뛰지 않게
 }
 
 // 개발자 모드 (시작 화면에서 0926): 오프닝을 건너뛰고 처음 위치에서 새로 시작하되, 유물 4개를 모두 든 채로.
@@ -483,8 +490,10 @@ void Game::DevStart()
 void Game::Update(float dt)
 {
     lastDt = dt;
+    if (Cinematic* c = CurrentCinematic()) {  // Space를 kSkipHold초 누르고 있으면 건너뛰기 (한 번만)
+        if (skipHeld && (skipHold += dt) >= kSkipHold) { c->Skip(); skipHeld = false; skipHold = 0; }
+    }
     if (state == State::Prologue) {
-        if (skipArm > 0) skipArm -= dt;
         opening.Update(dt);
         if (!opening.Running()) BeginPlay();
         return;
@@ -676,20 +685,41 @@ void Game::DrawMinotaur() const
     glPopMatrix();
 }
 
+// 시네마틱 건너뛰기 원: Space를 누르고 있는 동안 오른쪽 아래에서 12시부터 시계 방향으로 금색 호가 차오른다 (글자 없음)
+void Game::DrawSkipRing(int w, int h) const
+{
+    if (!skipHeld || skipHold < kSkipShow) return;
+    const float pi = 3.14159265f, k = h / 720.0f;
+    const float cx = w - 58 * k, cy = 120 * k, r0 = 15 * k, r1 = 21 * k;
+    const float fill = std::min(1.0f, skipHold / kSkipHold);
+    const float a = std::min(1.0f, (skipHold - kSkipShow) / 0.15f);   // 나타날 때 살짝 페이드 인
+    glMatrixMode(GL_PROJECTION); glLoadIdentity(); gluOrtho2D(0, w, 0, h);
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(0, 0, 0, 0.45f * a); Hud::Disc(cx, cy, r1 + 2 * k);            // 바탕
+    glColor4f(1, 1, 1, 0.18f * a); Hud::Ring(cx, cy, r0, r1);                 // 빈 고리
+    glColor4f(0.96f, 0.82f, 0.48f, 0.95f * a);                                // 찬 만큼 금색 호
+    const int seg = std::max(2, (int)(64 * fill));
+    glBegin(GL_TRIANGLE_STRIP);
+    for (int i = 0; i <= seg; ++i) {
+        const float ang = pi / 2 - fill * 2 * pi * i / seg;   // 12시에서 시계 방향 (각도가 줄어드는 쪽)
+        glVertex2f(cx + r0 * std::cos(ang), cy + r0 * std::sin(ang));
+        glVertex2f(cx + r1 * std::cos(ang), cy + r1 * std::sin(ang));
+    }
+    glEnd();
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
+}
+
 void Game::Draw(int w, int h)
 {
     if (state == State::Prologue) {
         opening.Draw(w, h);
-        if (skipArm > 0) {                   // Esc를 한 번 눌렀을 때: 한 번 더 누르면 건너뛴다는 안내
-            glMatrixMode(GL_PROJECTION); glLoadIdentity(); gluOrtho2D(0, w, 0, h);
-            glMatrixMode(GL_MODELVIEW); glLoadIdentity();
-            glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST);
-            Hud::KeyHint(w / 2.0f, h - 80.0f, "Esc", "한 번 더 누르면 오프닝을 건너뜁니다");
-            glEnable(GL_DEPTH_TEST); glEnable(GL_LIGHTING);
-        }
+        DrawSkipRing(w, h);
         return;
     }
-    if (state == State::Restore) { restore[restoreNow].Draw(w, h); return; }
+    if (state == State::Restore) { restore[restoreNow].Draw(w, h); DrawSkipRing(w, h); return; }
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (state == State::Play) {
