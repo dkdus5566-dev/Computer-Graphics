@@ -28,7 +28,5 @@
 
 !! 당신은 자유를 얻었으나, 그를 구하지는 못했다.
 
-== Images/story/ending_A_4.jpg | 엔딩 1
-!! 미궁 탈출 성공
-
-!! Ending 1 - 홀로 찾은 자유
+== Images/story/ending_A_4.jpg
+; 마지막 그림에 "미궁 탈출 성공 / Ending 1"이 그려져 있어 제목·자막 없이 그림만 보여 준다
