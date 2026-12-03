@@ -59,12 +59,14 @@ private:
 
     void Reset();
     void BeginPlay();                    // 오프닝이 끝나면(또는 건너뛰면) 미로 시작
+    void DevStart();                     // 개발자 모드: 오프닝 없이 처음부터 + 유물 4개를 든 채로 시작
     void Interact();                     // E 키
     World MakeWorld(float dt);
     void DrawItem(const Item& it, bool transparent) const;
     void DrawMinotaur() const;
     void DrawPedestal(float x, float z) const;
     void PushOutOfPedestals();           // 단상과 겹치면 밖으로 밀어낸다
+    void UpdateFakeWalls(float dt);      // 가짜 벽: 닿으면 서서히 사라진다 (아르고스의 눈 전달 뒤)
     void DrawHud(int w, int h);
     void DrawMinimap(int w, int h);      // 오른쪽 위 원형 미니맵 (주변 약 2칸만)
     void DrawRelicPanel(int w, int h);   // 왼쪽 가운데 세로 유물 패널: 못 찾은 유물은 실루엣, 찾으면 원래 색
@@ -92,6 +94,7 @@ private:
     std::string menuNote;                // 메뉴 위의 짧은 알림 (예: "저장했습니다.")
     Menu::Layout menuLayout;             // 마지막으로 그린 메뉴 위치 (마우스 판정)
     float skipArm = 0;                   // 오프닝에서 Esc를 한 번 누른 뒤 남은 시간 (그 안에 또 누르면 건너뛰기)
+    std::string cheatKeys;               // 시작 화면에서 누른 숫자 (최근 4개). "0926"이면 개발자 모드 (이스터에그)
 
     // ── 설정: %LOCALAPPDATA%\MinotaurLabyrinth\settings.txt, 다음 실행에도 유지 ──
     struct Settings { int sensitivity = 5; bool invertY = false; int fov = 70; bool fullscreen = false; bool headBob = true; } settings;

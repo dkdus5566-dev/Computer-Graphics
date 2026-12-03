@@ -1,7 +1,7 @@
 ﻿// 아르고스의 눈 능력: Q를 누르면 선 자리에서 음파가 원으로 퍼진다.
 //   - 옅은 파란 고리가 바닥을 따라 퍼지고, 고리가 아직 줍지 않은 유물이나 미노타우르스에 닿으면
 //     그 대상이 벽 너머로 파란 실루엣 + 바닥 표시로 잠시 보인다.
-//   - 쓰는 동안(kDuration)은 투시(w.xray)도 켜져 가짜 벽이 보이고 지나갈 수 있다 (미궁 진행에 필요).
+//   - 가짜 벽은 이 능력을 전달한 순간부터 미니맵에 드러나고 지나갈 수 있다 (Game.cpp가 처리. Q와는 상관없음).
 // 기본 버전 (미로 기반 담당이 동작 확인용으로 작성). 아르고스 담당이 자유롭게 고치고 늘린다.
 #include <GL/freeglut.h>
 #include <algorithm>
@@ -13,7 +13,6 @@
 #include "Game.h"
 
 namespace {
-const float kDuration = 5.0f;    // 투시(가짜 벽) 지속 시간 (초)
 const float kCooldown = 8.0f;    // 다시 쓸 수 있을 때까지 (초, 사용 시작부터)
 const float kWaveSpeed = 10.0f;  // 음파가 퍼지는 속도 (월드 단위/초, 한 칸 = 2)
 const float kWaveMax = 22.0f;    // 음파가 닿는 최대 반지름 (약 11칸)
@@ -21,7 +20,7 @@ const float kPingTime = 4.0f;    // 음파에 닿은 대상을 보여 주는 시
 const float kBlue[3] = { 0.55f, 0.80f, 1.0f };
 const float kPi = 3.14159265f;
 
-float active = 0, cooldown = 0;
+float cooldown = 0;
 bool  waving = false;            // 음파가 퍼지는 중
 float waveX = 0, waveZ = 0, waveR = 0;
 std::map<char, float> pings;     // 대상('M' 또는 아이템 글자) → 남은 표시 시간
@@ -39,26 +38,20 @@ template <class F> void ForEachTarget(Game& g, F f)
 
 void OnUnlock(World& w)
 {
-    active = cooldown = 0; waving = false; pings.clear();
-    w.game.ShowMessage("아르고스의 눈이 다시 빛납니다.\nQ를 누르면 음파가 퍼져 벽 너머의 유물과 미노타우르스를 비춥니다.\n그동안 가짜 벽도 통과할 수 있습니다.", 6.0f);
+    cooldown = 0; waving = false; pings.clear();
+    w.game.ShowMessage("아르고스의 눈이 다시 빛납니다. 숨어 있던 가짜 벽이 미니맵에 드러나고, 이제 지나갈 수 있습니다.\nQ를 누르면 음파가 퍼져 벽 너머의 유물과 미노타우르스를 비춥니다.", 6.0f);
 }
 
 void OnKey(World& w, unsigned char key)
 {
     if (key != 'q' || cooldown > 0) return;
-    active = kDuration;
     cooldown = kCooldown;
-    w.xray = true;
     waving = true; waveX = w.player.x; waveZ = w.player.z; waveR = 0;   // 사용한 자리에서 시작 (플레이어가 움직여도 중심은 그대로)
 }
 
 void Update(World& w)
 {
     if (cooldown > 0) cooldown = std::max(0.0f, cooldown - w.dt);
-    if (active > 0) {
-        active = std::max(0.0f, active - w.dt);
-        w.xray = active > 0;
-    }
     for (auto& p : pings) p.second = std::max(0.0f, p.second - w.dt);
     if (waving) {
         // 이번 프레임에 고리가 지나간 거리 (prev, next]에 있는 대상 = 방금 음파가 닿은 대상
@@ -128,13 +121,12 @@ void DrawOverlay(World& w)
     glPopAttrib();
 }
 
-// 화면 오른쪽 아래(돌진 게이지 왼쪽) 원형 게이지: 쓰는 동안 남은 시간이 줄고, 쿨타임 동안 다시 차오른다
+// 화면 오른쪽 아래(돌진 게이지 왼쪽) 원형 게이지: 쿨타임 동안 회색이 걷히며 남은 초를 보여 준다
 void DrawHud(World& wd, int w, int)
 {
-    const bool on = active > 0;
-    const float fill = on ? active / kDuration : 1.0f - cooldown / kCooldown;
+    const float fill = 1.0f - cooldown / kCooldown;
     const float k = Hud::K();                                    // 화면 배율 (높이 720 기준)
-    Hud::RadialGauge(w - 196 * k, 96 * k, 40 * k, fill, kBlue, on || fill >= 1.0f, "Q", on ? "음파 중" : "음파", wd.time);
+    Hud::RadialGauge(w - 196 * k, 96 * k, 40 * k, fill, kBlue, fill >= 1.0f, "Q", "음파", wd.time, cooldown);
 }
 
 Ability MakeAbility()

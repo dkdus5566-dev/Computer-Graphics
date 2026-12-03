@@ -70,6 +70,7 @@ bool Game::Init()
 void Game::Reset()
 {
     maze.exitOpen = maze.hiddenOpen = maze.pitsPassable = false;
+    maze.ResetFakeWalls();
     viewDistance = 4.5f;
     xray = false;
     metMinotaur = false;
@@ -129,6 +130,11 @@ void Game::KeyDown(unsigned char key)
 {
     key = (unsigned char)std::tolower(key);
     keys[key] = true;
+    if (screen == Screen::Title && key >= '0' && key <= '9') {   // 이스터에그: 시작 화면에서 0 9 2 6 → 개발자 모드
+        cheatKeys = (cheatKeys + (char)key).substr(cheatKeys.size() >= 3 ? cheatKeys.size() - 3 : 0);   // 최근 4개만
+        if (cheatKeys == "0926") { cheatKeys.clear(); DevStart(); }
+        return;
+    }
     if (screen != Screen::None) {            // 메뉴: W S 고르기, A D 값 바꾸기, Enter·Space·E 선택, Esc 뒤로
         MenuInput(key == 'w' ? -1 : key == 's' ? 1 : 0, key == 'a' ? -1 : key == 'd' ? 1 : 0,
                   key == 13 || key == ' ' || key == 'e', key == 27);
@@ -367,7 +373,7 @@ void Game::DrawMenu(int w, int h)
     case Screen::Pause:    title = "일시정지"; footer = nav + "   ·   Esc 계속하기"; break;
     case Screen::Settings: title = "설정"; footer = "↑ ↓ 고르기   ·   ← → 값 바꾸기   ·   Esc 돌아가기"; break;
     case Screen::Confirm:  title = "확인"; body = askText; footer = "← → 또는 ↑ ↓ 고르기   ·   Enter 선택   ·   Esc 아니오"; break;
-    case Screen::Clear:    title = "미궁을 탈출했습니다!"; body = "붉은 실을 따라 마침내 미궁 밖으로 나왔습니다."; footer = nav; break;
+    case Screen::Clear:    title = "미궁을 탈출했습니다!"; body = "빛나는 실을 따라 마침내 미궁 밖으로 나왔습니다."; footer = nav; break;
     default: break;
     }
     menuLayout = Menu::Draw(w, h, title, body, entries, selected, footer, cy, style);
@@ -391,7 +397,7 @@ void Game::Interact()
             it.carried = false; it.delivered = true; any = true;
             // 기본 메시지를 먼저 띄우고, 능력 코드(onUnlock)가 자기 메시지로 바꿀 수 있게 한다
             ShowMessage(std::string(it.name) + " 수리 완료! 이제 유물의 힘을 쓸 수 있습니다.");
-            if (it.letter == 'T') { maze.exitOpen = true; ShowMessage("출구가 열렸습니다. 바닥의 붉은 실을 따라가세요."); }
+            if (it.letter == 'T') { maze.exitOpen = true; ShowMessage("출구가 열렸습니다. 빛나는 실을 따라가세요."); }
             for (const Ability& a : RegisteredAbilities()) if (a.item == it.letter && a.onUnlock) a.onUnlock(w);
         }
         if (!any) ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
@@ -413,10 +419,20 @@ void Game::Interact()
 void Game::BeginPlay()
 {
     Reset();
+    cheatKeys.clear();
     state = State::Play;
     screen = Screen::None;
     mouseCentered = false;
     glutSetCursor(GLUT_CURSOR_NONE);
+}
+
+// 개발자 모드 (시작 화면에서 0926): 오프닝을 건너뛰고 처음 위치에서 새로 시작하되, 유물 4개를 모두 든 채로.
+// 창살 앞에서 E로 직접 전달해야 능력이 생긴다 (전달·능력 흐름을 빨리 시험하려는 용도). 미노타우르스와의 첫 대화도 그대로 남긴다
+void Game::DevStart()
+{
+    BeginPlay();
+    for (Item& it : items) { it.carried = true; it.delivered = false; it.foundAt = time; }
+    ShowMessage("개발자 모드 · 유물 4개를 모두 들고 시작합니다.\n창살 앞에서 미노타우르스에게 건네면 능력이 생깁니다.", 6.0f);
 }
 
 void Game::Update(float dt)
@@ -432,6 +448,7 @@ void Game::Update(float dt)
     if (messageTime > 0) messageTime -= dt;
     time += dt;
     const float startX = player.x, startZ = player.z;   // 헤드 밥: 이번 프레임에 실제로 움직인 거리를 잰다
+    maze.hiddenOpen = IsDelivered('A');                  // 아르고스의 눈을 전달한 뒤로는 가짜 벽을 지나갈 수 있다
 
     // 회전: ← →
     if (special[GLUT_KEY_LEFT])  player.yaw -= player.turnSpeed * dt;
@@ -453,7 +470,7 @@ void Game::Update(float dt)
 
     World w = MakeWorld(dt);
     for (const Ability& a : RegisteredAbilities()) if (a.update && IsDelivered(a.item)) a.update(w);
-    maze.hiddenOpen = xray;
+    UpdateFakeWalls(dt);
     PushOutOfPedestals();
     // 걷기와 능력(대쉬) 이동을 합친 거리. 단상에 밀려 되돌아간 만큼은 빼고(밀어 넣은 뒤라 제자리면 0),
     // 아래 KeepSafe의 순간 되돌림은 걸음이 아니므로 넣지 않는다
@@ -470,7 +487,27 @@ void Game::Update(float dt)
     }
 }
 
-// 가짜 벽 투시가 끝나거나 대쉬가 구덩이 위에서 끝나 '지나갈 수 없는 칸'과 겹치면,
+// 가짜 벽: 몸(원)이 칸 상자에 닿으면 사라지기 시작해 kFakeFade초 동안 투명해지고, 다 사라지면 다시 생기지 않는다
+void Game::UpdateFakeWalls(float dt)
+{
+    if (!maze.hiddenOpen) return;
+    const float kFakeFade = 1.2f;
+    for (int r = 0; r < maze.Rows(); ++r)
+        for (int c = 0; c < maze.Cols(); ++c) {
+            if (maze.At(c, r) != '%') continue;
+            float a = maze.FakeAlpha(c, r);
+            if (a >= 1.0f) {
+                // 원과 칸 상자가 겹치는가: 상자 안에서 원 중심에 가장 가까운 점까지 거리 < 반지름
+                const float x0 = c * maze.cell, z0 = r * maze.cell;
+                const float nx = std::clamp(player.x, x0, x0 + maze.cell), nz = std::clamp(player.z, z0, z0 + maze.cell);
+                if (std::hypot(player.x - nx, player.z - nz) < player.radius + 0.02f) maze.SetFakeAlpha(c, r, 0.999f);
+            } else if (a > 0.0f) {
+                maze.SetFakeAlpha(c, r, a - dt / kFakeFade);
+            }
+        }
+}
+
+// 대쉬가 구덩이 위에서 끝나 '지나갈 수 없는 칸'과 겹치면,
 // 마지막으로 안전했던 위치로 되돌린다. 안전한 위치는 투시·대쉬가 없어도 서 있을 수 있는 곳만 기억한다.
 void Game::KeepSafe()
 {
@@ -480,7 +517,7 @@ void Game::KeepSafe()
     maze.hiddenOpen = hidden; maze.pitsPassable = pits;
     if (strictOk) { safeX = player.x; safeZ = player.z; return; }
     if (maze.Collides(player.x, player.z, player.radius)) {
-        ShowMessage(maze.InPit(player.x, player.z) ? "발밑에 가시가 솟아 뒤로 물러났습니다." : "투시가 풀려 벽 너머로 지나갈 수 없습니다. 안전한 곳으로 물러났습니다.");
+        ShowMessage(maze.InPit(player.x, player.z) ? "발밑에 가시가 솟아 뒤로 물러났습니다." : "지나갈 수 없는 곳이라 안전한 곳으로 물러났습니다.");
         player.x = safeX; player.z = safeZ;
     }
 }
@@ -766,7 +803,7 @@ void Game::DrawMinimap(int w, int h)
     for (int r = pr - reach; r <= pr + reach; ++r)
         for (int c = pc - reach; c <= pc + reach; ++c) {
             const char ch = maze.At(c, r);
-            if (ch != '#' && ch != '%') continue;                                               // 가짜 벽도 벽처럼 (비밀)
+            if (ch != '#' && !(ch == '%' && !maze.hiddenOpen)) continue;                        // 눈 전달 전 가짜 벽은 벽처럼 (비밀)
             const float x0 = c * maze.cell, z0 = r * maze.cell, x1 = x0 + maze.cell, z1 = z0 + maze.cell;
             glVertex2f(x0, z0); glVertex2f(x1, z0); glVertex2f(x1, z1); glVertex2f(x0, z1);
         }
@@ -778,7 +815,7 @@ void Game::DrawMinimap(int w, int h)
             // 길을 칸으로 칠하지 않고, 벽과 길이 맞닿은 경계선만 그린다 (외곽선 지도)
             const char ch = maze.At(c, r);
             const float x0 = c * maze.cell, z0 = r * maze.cell, x1 = x0 + maze.cell, z1 = z0 + maze.cell;
-            auto wallLike = [&](char k) { return k == '#' || k == '%' || k == 'X'; };   // 가짜 벽도 벽처럼 (비밀)
+            auto wallLike = [&](char k) { return k == '#' || k == 'X' || (k == '%' && !maze.hiddenOpen); };   // 눈 전달 전 가짜 벽은 벽처럼 (비밀)
             if (wallLike(ch)) {
                 if (ch == 'X') { if (maze.exitOpen) glColor4f(1.0f, 0.95f, 0.75f, 1); else glColor4f(0.95f, 0.72f, 0.25f, 1); }   // 출구
                 else glColor4f(0.92f, 0.82f, 0.60f, 0.95f);                                                                     // 벽 경계
@@ -787,6 +824,19 @@ void Game::DrawMinimap(int w, int h)
                 if (!wallLike(maze.At(c, r + 1))) { glVertex2f(x0, z1); glVertex2f(x1, z1); }   // 남쪽 면
                 if (!wallLike(maze.At(c - 1, r))) { glVertex2f(x0, z0); glVertex2f(x0, z1); }   // 서쪽 면
                 if (!wallLike(maze.At(c + 1, r))) { glVertex2f(x1, z0); glVertex2f(x1, z1); }   // 동쪽 면
+                glEnd();
+            } else if (ch == '%' && maze.FakeAlpha(c, r) > 0) {                                  // 드러난 가짜 벽: 옅은 파란 칠 + 파란 점선
+                const float a = maze.FakeAlpha(c, r), m = 0.15f;
+                glColor4f(0.30f, 0.55f, 0.95f, 0.35f * a);
+                glBegin(GL_QUADS); glVertex2f(x0 + m, z0 + m); glVertex2f(x1 - m, z0 + m); glVertex2f(x1 - m, z1 - m); glVertex2f(x0 + m, z1 - m); glEnd();
+                glColor4f(0.55f, 0.80f, 1.0f, 0.95f * a);
+                glBegin(GL_LINES);
+                for (int k = 0; k < 4; ++k) {                                                    // 변마다 점선 4토막
+                    const float t0 = x0 + m + (x1 - x0 - 2 * m) * (k + 0.2f) / 4, t1 = x0 + m + (x1 - x0 - 2 * m) * (k + 0.8f) / 4;
+                    const float u0 = z0 + m + (z1 - z0 - 2 * m) * (k + 0.2f) / 4, u1 = z0 + m + (z1 - z0 - 2 * m) * (k + 0.8f) / 4;
+                    glVertex2f(t0, z0 + m); glVertex2f(t1, z0 + m); glVertex2f(t0, z1 - m); glVertex2f(t1, z1 - m);
+                    glVertex2f(x0 + m, u0); glVertex2f(x0 + m, u1); glVertex2f(x1 - m, u0); glVertex2f(x1 - m, u1);
+                }
                 glEnd();
             } else if (ch == '^') {                                                              // 가시 구덩이: 붉은 X
                 glColor4f(0.85f, 0.2f, 0.12f, 0.95f);
@@ -888,6 +938,9 @@ bool Game::SaveGame()
     std::fprintf(f, "player %.4f %.4f %.3f %.3f\n", safeX, safeZ, player.yaw, player.pitch);
     std::fprintf(f, "met %d\n", metMinotaur ? 1 : 0);
     for (const Item& it : items) std::fprintf(f, "item %c %d %d\n", it.letter, it.carried ? 1 : 0, it.delivered ? 1 : 0);
+    for (int r = 0; r < maze.Rows(); ++r)                    // 사라지기 시작한 가짜 벽 (불러오면 사라진 상태)
+        for (int c = 0; c < maze.Cols(); ++c)
+            if (maze.At(c, r) == '%' && maze.FakeAlpha(c, r) < 1.0f) std::fprintf(f, "fakegone %d %d\n", c, r);
     std::fclose(f);
     ShowMessage("저장했습니다.  (F9 불러오기)");
     return true;
@@ -909,6 +962,7 @@ bool Game::LoadGame()
             std::fscanf(f, " %c %d %d", &letter, &carried, &delivered);
             for (Item& it : items) if (it.letter == letter) { it.carried = carried != 0; it.delivered = delivered != 0; }
         }
+        else if (k == "fakegone") { int c = 0, r = 0; std::fscanf(f, "%d %d", &c, &r); maze.SetFakeAlpha(c, r, 0.0f); }
     }
     std::fclose(f);
     if (version != 1 || maze.Collides(player.x, player.z, player.radius)) {   // 지도가 바뀌어 벽 안이면 시작 위치로
@@ -917,6 +971,7 @@ bool Game::LoadGame()
     safeX = player.x; safeZ = player.z;
     // 전달했던 유물의 능력을 다시 적용한다 (등불 시야, 신발 속도 …). 출구는 실타래를 전달했으면 열린다
     maze.exitOpen = IsDelivered('T');
+    maze.hiddenOpen = IsDelivered('A');
     World w = MakeWorld(0);
     for (const Item& it : items)
         if (it.delivered)
@@ -936,7 +991,7 @@ bool Game::LoadGame()
 //   찾은 유물(들고 있음): 원래 색 / 전달한 유물: 원래 색 + 금색 고리
 std::string Game::Objective() const
 {
-    if (maze.exitOpen) return "붉은 실을 따라 출구로 가라";
+    if (maze.exitOpen) return "빛나는 실을 따라 출구로 가라";
     if (!metMinotaur) return "창살 너머의 존재를 찾아 말을 걸어라";
     for (const Item& it : items) if (it.carried) return "유물을 미노타우르스에게 가져가라";
     for (const Item& it : items) if (!it.delivered) return std::string(it.name) + "을(를) 찾아라";

@@ -10,8 +10,8 @@
 
 namespace {
 const float kSpeedBonus   = 1.25f;   // 신발을 받은 뒤 기본 이동속도 ×1.25
-const float kDashTime     = 0.30f;   // 대쉬 지속 시간 (초)
-const float kDashSpeed    = 4.0f;    // 대쉬 중 속도 = 기본 속도 × 4  → 약 5.1 이동 (구덩이 한 칸 2.0 + 여유)
+const float kDashTime     = 0.21f;   // 대쉬 지속 시간 (초)
+const float kDashSpeed    = 4.0f;    // 대쉬 중 속도 = 기본 속도 × 4  → 4.25 × 4 × 0.21 ≈ 3.6 이동 (구덩이 2.0 + 양쪽 몸 반지름 0.3 = 최소 2.6 + 여유)
 const float kCooldown     = 1.5f;    // 다시 쓸 수 있을 때까지 (초)
 const float kFovBoost     = 12.0f;   // 대쉬 중 시야각을 넓혀 속도감을 준다
 
@@ -59,7 +59,7 @@ void DrawHud(World& wd, int w, int)
     static const float gold[3] = { 1.0f, 0.78f, 0.32f };
     const float fill = 1.0f - cooldown / kCooldown;
     const float k = Hud::K();                                    // 화면 배율 (높이 720 기준)
-    Hud::RadialGauge(w - 78 * k, 96 * k, 40 * k, fill, gold, fill >= 1.0f, "Shift", "돌진", wd.time);
+    Hud::RadialGauge(w - 78 * k, 96 * k, 40 * k, fill, gold, fill >= 1.0f, "Shift", "돌진", wd.time, cooldown);
 }
 
 bool registered = RegisterAbility({ 'H', OnUnlock, Update, nullptr, OnSpecial, nullptr, DrawHud });
