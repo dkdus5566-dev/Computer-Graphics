@@ -44,7 +44,7 @@ public:
 
     Player player;
     Maze   maze;
-    float  viewDistance = 7.0f;          // 가시거리 (등불 능력이 늘린다)
+    float  viewDistance = 4.5f;          // 가시거리: 안개가 완전히 짙어지는 거리 (등불 능력이 늘린다)
     bool   xray = false;                 // 투시 (아르고스의 눈 능력이 켠다)
 
 private:
@@ -74,7 +74,7 @@ private:
     // screen이 None이 아니면 메뉴가 입력을 받고, 플레이 중이면 시간이 멈춘다 (일시정지)
     enum class Screen { None, Title, Pause, Settings, Confirm, Clear };
     enum class Act { NewGame, Continue, Resume, Save, Load, Settings, ToTitle, Quit,
-                     Sensitivity, InvertY, Fov, Fullscreen, Back, Yes, No };
+                     Sensitivity, InvertY, Fov, Fullscreen, HeadBob, Back, Yes, No };
     struct MenuItem { Act act; Menu::Entry entry; };
     std::vector<MenuItem> MenuItems() const;
     void OpenMenu(Screen s, int selected = 0);
@@ -94,7 +94,7 @@ private:
     float skipArm = 0;                   // 오프닝에서 Esc를 한 번 누른 뒤 남은 시간 (그 안에 또 누르면 건너뛰기)
 
     // ── 설정: %LOCALAPPDATA%\MinotaurLabyrinth\settings.txt, 다음 실행에도 유지 ──
-    struct Settings { int sensitivity = 5; bool invertY = false; int fov = 70; bool fullscreen = false; } settings;
+    struct Settings { int sensitivity = 5; bool invertY = false; int fov = 70; bool fullscreen = false; bool headBob = true; } settings;
     void LoadSettings();
     void SaveSettings() const;
     void ApplySettings();                // 플레이어 감도·시야각 (Reset 뒤에도 다시 적용)
