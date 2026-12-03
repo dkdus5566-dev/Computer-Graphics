@@ -6,7 +6,7 @@
 #include "Game.h"
 
 namespace {
-const float kLampViewDistance = 14.0f;   // 기본 7 → 14 (안개가 끝나는 거리, 불빛 감쇠도 이 값을 따른다)
+const float kLampViewDistance = 14.0f;   // 기본 4.5 → 14 (안개가 끝나는 거리, 불빛 감쇠도 이 값을 따른다)
 
 void OnUnlock(World& w)
 {

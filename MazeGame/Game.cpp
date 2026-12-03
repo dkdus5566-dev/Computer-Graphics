@@ -70,7 +70,7 @@ bool Game::Init()
 void Game::Reset()
 {
     maze.exitOpen = maze.hiddenOpen = maze.pitsPassable = false;
-    viewDistance = 7.0f;
+    viewDistance = 4.5f;
     xray = false;
     metMinotaur = false;
     player = Player();
@@ -227,6 +227,7 @@ std::vector<Game::MenuItem> Game::MenuItems() const
                  E(Act::InvertY, "마우스 상하 반전", settings.invertY ? "켬" : "끔"),
                  E(Act::Fov, "시야각", std::to_string(settings.fov) + "°"),
                  E(Act::Fullscreen, "전체 화면", settings.fullscreen ? "켬" : "끔"),
+                 E(Act::HeadBob, "화면 흔들림", settings.headBob ? "켬" : "끔"),
                  E(Act::Back, "돌아가기") };
     case Screen::Confirm:
         return { E(Act::Yes, "예"), E(Act::No, "아니오") };
@@ -308,6 +309,7 @@ void Game::Activate(Act a, int side)
     }
     case Act::InvertY:    settings.invertY = !settings.invertY; break;
     case Act::Fullscreen: settings.fullscreen = !settings.fullscreen; break;
+    case Act::HeadBob:    settings.headBob = !settings.headBob; break;
     case Act::Back:       OpenMenu(settingsBack, settingsBackSel); break;
     case Act::Yes: {
         std::function<void()> f = askYes; askYes = nullptr;
@@ -320,7 +322,7 @@ void Game::Activate(Act a, int side)
         if (askBack == Screen::None) Resume(); else OpenMenu(askBack, askBackSel);
         break;
     }
-    if (a == Act::Sensitivity || a == Act::Fov || a == Act::InvertY || a == Act::Fullscreen) { ApplySettings(); SaveSettings(); }
+    if (a == Act::Sensitivity || a == Act::Fov || a == Act::InvertY || a == Act::Fullscreen || a == Act::HeadBob) { ApplySettings(); SaveSettings(); }
 }
 
 void Game::Ask(const std::string& text, std::function<void()> yes, Screen back, int backSelected)
@@ -429,6 +431,7 @@ void Game::Update(float dt)
     if (state != State::Play || screen != Screen::None) { lastDt = 0; return; }   // 메뉴가 열려 있으면 시간·능력·메시지 모두 멈춘다
     if (messageTime > 0) messageTime -= dt;
     time += dt;
+    const float startX = player.x, startZ = player.z;   // 헤드 밥: 이번 프레임에 실제로 움직인 거리를 잰다
 
     // 회전: ← →
     if (special[GLUT_KEY_LEFT])  player.yaw -= player.turnSpeed * dt;
@@ -452,6 +455,9 @@ void Game::Update(float dt)
     for (const Ability& a : RegisteredAbilities()) if (a.update && IsDelivered(a.item)) a.update(w);
     maze.hiddenOpen = xray;
     PushOutOfPedestals();
+    // 걷기와 능력(대쉬) 이동을 합친 거리. 단상에 밀려 되돌아간 만큼은 빼고(밀어 넣은 뒤라 제자리면 0),
+    // 아래 KeepSafe의 순간 되돌림은 걸음이 아니므로 넣지 않는다
+    player.UpdateBob(std::hypot(player.x - startX, player.z - startZ), dt);
     KeepSafe();
 
     // 출구 칸에 들어가면 탈출
@@ -604,10 +610,14 @@ void Game::Draw(int w, int h)
         GLfloat lp[] = { 0, 0, 0, 1 }, ld[] = { 1.0f, 0.86f, 0.66f, 1 }, ls[] = { 0.6f, 0.55f, 0.45f, 1 };
         glLightfv(GL_LIGHT0, GL_POSITION, lp); glLightfv(GL_LIGHT0, GL_DIFFUSE, ld); glLightfv(GL_LIGHT0, GL_SPECULAR, ls);
         glLightf(GL_LIGHT0, GL_CONSTANT_ATTENUATION, 1.0f);
-        glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, 0.9f / viewDistance);
-        glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, 0.6f / (viewDistance * viewDistance));
+        // 감쇠: 밝기 배율 = 1 / (1 + l·d + q·d²), d = 불빛에서 면까지 거리.
+        // 가시거리와 따로 최소 7을 기준으로 둔다 → 등불 전에 안개로 시야를 좁혀도 머리 위 천장·가까운 벽은 어두워지지 않는다
+        const float lightRange = std::max(viewDistance, 7.0f);
+        glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, 0.9f / lightRange);
+        glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, 0.6f / (lightRange * lightRange));
 
-        // 가시거리: 선형 안개. viewDistance 너머는 완전히 어둡다
+        // 가시거리: 선형 안개. viewDistance 너머는 완전히 어둡다. 안개는 화면 앞쪽 깊이로 계산되므로
+        // 머리 위 천장(깊이 ≈ 0)은 거의 받지 않고, 앞으로 뻗은 통로만 어둠에 묻힌다
         GLfloat fog[] = { 0, 0, 0, 1 };
         glEnable(GL_FOG); glFogi(GL_FOG_MODE, GL_LINEAR); glFogfv(GL_FOG_COLOR, fog);
         glFogf(GL_FOG_START, viewDistance * 0.5f); glFogf(GL_FOG_END, viewDistance);   // 가시거리의 절반까지는 안개 없음
@@ -728,7 +738,7 @@ void Game::DrawMinimap(int w, int h)
     GLint stencilBits = 0; glGetIntegerv(GL_STENCIL_BITS, &stencilBits);
 
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glColor4f(0.05f, 0.04f, 0.03f, 0.72f);                   // 바탕 (어두운 원)
+    glColor4f(0.20f, 0.16f, 0.11f, 0.94f);                   // 바탕 = 통로 색 (어두운 갈색, 거의 불투명 → 뒤 장면이 어두워도 검은 벽과 구별된다)
     Disc(cx, cy, R);
 
     if (stencilBits > 0) {                                   // 1) 원 모양을 스텐실에 새긴다 (색은 안 칠함)
@@ -749,6 +759,18 @@ void Game::DrawMinimap(int w, int h)
     glLineWidth(std::max(1.5f, 2.0f * k));
     int pc, pr; maze.CellOf(player.x, player.z, pc, pr);
     const int reach = (int)std::ceil(kMapRange / maze.cell) + 1;
+    // 먼저 벽 안쪽(통로가 아닌 곳, 지도 바깥 포함)을 검게 칠한다 → 통로만 어두운 갈색 바탕으로 남아 길이 또렷하다.
+    // 경계선보다 먼저 칠해야 옆 칸의 검은 칸이 선을 덮지 않는다
+    glColor4f(0, 0, 0, 1);
+    glBegin(GL_QUADS);
+    for (int r = pr - reach; r <= pr + reach; ++r)
+        for (int c = pc - reach; c <= pc + reach; ++c) {
+            const char ch = maze.At(c, r);
+            if (ch != '#' && ch != '%') continue;                                               // 가짜 벽도 벽처럼 (비밀)
+            const float x0 = c * maze.cell, z0 = r * maze.cell, x1 = x0 + maze.cell, z1 = z0 + maze.cell;
+            glVertex2f(x0, z0); glVertex2f(x1, z0); glVertex2f(x1, z1); glVertex2f(x0, z1);
+        }
+    glEnd();
     for (int r = pr - reach; r <= pr + reach; ++r)
         for (int c = pc - reach; c <= pc + reach; ++c) {
             float x, z; maze.CellCenter(c, r, x, z);
@@ -813,7 +835,7 @@ std::string Game::DataDir()
 
 std::string Game::SavePath() { return DataDir() + "\\save.txt"; }
 
-// 설정 파일: 줄마다 "이름 값" (sensitivity 1~10, invertY 0|1, fov 60~90, fullscreen 0|1). 범위를 벗어나면 잘라 쓴다
+// 설정 파일: 줄마다 "이름 값" (sensitivity 1~10, invertY 0|1, fov 60~90, fullscreen 0|1, headBob 0|1). 범위를 벗어나면 잘라 쓴다
 void Game::LoadSettings()
 {
     FILE* f = std::fopen((DataDir() + "\\settings.txt").c_str(), "r");
@@ -825,6 +847,7 @@ void Game::LoadSettings()
         else if (k == "invertY") settings.invertY = v != 0;
         else if (k == "fov") settings.fov = std::clamp(v, 60, 90);
         else if (k == "fullscreen") settings.fullscreen = v != 0;
+        else if (k == "headBob") settings.headBob = v != 0;
     }
     std::fclose(f);
 }
@@ -833,8 +856,8 @@ void Game::SaveSettings() const
 {
     FILE* f = std::fopen((DataDir() + "\\settings.txt").c_str(), "w");
     if (!f) return;
-    std::fprintf(f, "sensitivity %d\ninvertY %d\nfov %d\nfullscreen %d\n",
-                 settings.sensitivity, settings.invertY ? 1 : 0, settings.fov, settings.fullscreen ? 1 : 0);
+    std::fprintf(f, "sensitivity %d\ninvertY %d\nfov %d\nfullscreen %d\nheadBob %d\n",
+                 settings.sensitivity, settings.invertY ? 1 : 0, settings.fov, settings.fullscreen ? 1 : 0, settings.headBob ? 1 : 0);
     std::fclose(f);
 }
 
@@ -842,6 +865,7 @@ void Game::ApplySettings()
 {
     player.mouseSensitivity = 0.04f + 0.02f * (settings.sensitivity - 1);   // 1 → 0.04, 5 → 0.12(기본), 10 → 0.22 (도/픽셀)
     player.fovBase = player.fov = (float)settings.fov;
+    player.bobEnabled = settings.headBob;
     if (settings.fullscreen != fullscreenNow) {              // 바뀌었을 때만 창을 건드린다
         fullscreenNow = settings.fullscreen;
         if (fullscreenNow) glutFullScreen(); else glutLeaveFullScreen();
