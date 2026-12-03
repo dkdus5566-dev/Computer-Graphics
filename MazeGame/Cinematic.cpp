@@ -179,7 +179,7 @@ bool Cinematic::Load(const char* scriptPath, float paceScale, bool plainLook)
         }
     }
     {
-        hint = TextRender::Make(L"", L"Space  다음      길게 눌러  건너뛰기", 20, 520, false, 0xC8E6DCC8);
+        hint = TextRender::Make(L"", plain ? L"Space  길게 눌러  건너뛰기" : L"Space  다음      길게 눌러  건너뛰기", 20, 520, false, 0xC8E6DCC8);
     }
     plaster = MakePlaster();
     band = MakeBand();
@@ -333,8 +333,8 @@ void Cinematic::Draw(int w, int h)
             DrawLabel(b.tex, W / 2, bandH + H * 0.04f, k, a, true);
         }
     }
-    DrawLabel(hint, W - hint.w * k * 0.9f - W * 0.02f, bandH + H * 0.008f, k * 0.9f, 0.75f * (1 - fadeOut), false);
     }
+    DrawLabel(hint, W - hint.w * k * 0.9f - W * 0.02f, bandH + H * 0.008f, k * 0.9f, 0.75f * (1 - fadeOut), false);   // 조작 안내 (오른쪽 정렬, 오프닝·복원 장면 같은 자리)
 
     // 4) 처음·끝 검은 화면
     if (fadeOut > 0) {

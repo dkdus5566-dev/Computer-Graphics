@@ -160,8 +160,8 @@ void Game::KeyDown(unsigned char key)
                   key == 13 || key == ' ' || key == 'e', key == 27);
         return;
     }
-    if (Cinematic* c = CurrentCinematic()) {  // 오프닝·복원 장면: Space/Enter 다음 자막(그림), Space를 길게 누르면 건너뛰기
-        if (key == 13 || key == ' ') c->Next();
+    if (Cinematic* c = CurrentCinematic()) {  // 오프닝: Space/Enter 다음 자막. 복원 장면은 짧게 눌러 넘기지 않는다. 둘 다 Space를 길게 누르면 건너뛰기
+        if ((key == 13 || key == ' ') && state != State::Restore) c->Next();
         if (key == ' ') { skipHeld = true; skipHold = 0; }
         return;
     }
