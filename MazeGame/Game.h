@@ -76,7 +76,7 @@ private:
     // screen이 None이 아니면 메뉴가 입력을 받고, 플레이 중이면 시간이 멈춘다 (일시정지)
     enum class Screen { None, Title, Pause, Settings, Confirm, Clear };
     enum class Act { NewGame, Continue, Resume, Save, Load, Settings, ToTitle, Quit,
-                     Sensitivity, InvertY, Fov, Fullscreen, HeadBob, Back, Yes, No };
+                     Sensitivity, InvertY, Fov, Fullscreen, HeadBob, SfxVolume, MusicVolume, Back, Yes, No };
     struct MenuItem { Act act; Menu::Entry entry; };
     std::vector<MenuItem> MenuItems() const;
     void OpenMenu(Screen s, int selected = 0);
@@ -100,7 +100,8 @@ private:
     std::string cheatKeys;               // 시작 화면에서 누른 숫자 (최근 4개). "0926"이면 개발자 모드 (이스터에그)
 
     // ── 설정: %LOCALAPPDATA%\MinotaurLabyrinth\settings.txt, 다음 실행에도 유지 ──
-    struct Settings { int sensitivity = 5; bool invertY = false; int fov = 70; bool fullscreen = false; bool headBob = true; } settings;
+    struct Settings { int sensitivity = 5; bool invertY = false; int fov = 70; bool fullscreen = false; bool headBob = true;
+                      int sfxVolume = 10, musicVolume = 10; } settings;   // 효과음·배경음 크기 0~10 (기본 10)
     void LoadSettings();
     void SaveSettings() const;
     void ApplySettings();                // 플레이어 감도·시야각 (Reset 뒤에도 다시 적용)
@@ -111,6 +112,15 @@ private:
     Cinematic restore[4];                // 유물 복원 장면 (Story/fix_<유물>.txt, items와 같은 순서). 글자 없이 그림만, 빠르게
     std::vector<int> restoreQueue;       // 재생할 복원 장면 (한꺼번에 여러 개를 전달하면 하나씩 이어서)
     int   restoreNow = -1;               // 지금 재생 중인 복원 장면
+
+    // ── 소리 (Sound.h) ──
+    void  UpdateAudio(float dt);         // 배경 바람·미노타우르스 숨소리 반복, 가끔 나는 미로 소리 (상태에 따라 켜고 끈다)
+    void  StepSounds(float dist, float dt);   // 걸은 거리 kStepLen마다 발자국 소리
+    float stepDist = 0, stillTime = 1;   // 발자국: 마지막 발자국 뒤 걸은 거리, 멈춰 있던 시간
+    int   lastStep = -1;                 // 같은 발자국 소리가 연달아 나지 않게
+    float ambientTimer = 12;             // 다음 미로 소리까지 남은 시간
+    unsigned soundRng = 12345;           // 소리 고르기용 난수
+    int   SoundRand(int n);              // 0 ~ n-1
     void  PlayNextRestore();             // 대기열의 다음 장면 재생, 없으면 게임으로 돌아간다
     Item  items[4] = {
         { 'L', "등불",             "Models/lamp.item",    0.60f, { 1.0f, 0.75f, 0.35f } },

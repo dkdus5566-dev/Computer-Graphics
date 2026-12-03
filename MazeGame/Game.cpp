@@ -5,6 +5,7 @@
 #include <windows.h>   // CreateDirectoryA (저장 폴더)
 #include "TextRender.h"
 #include "Hud.h"
+#include "Sound.h"
 #include <GL/freeglut.h>
 #include <algorithm>
 #include <cctype>
@@ -67,7 +68,12 @@ bool Game::Init()
         for (int i = 0; i < 4; ++i) restore[i].Load(kFix[i], 2.2f, true);
     }
     if (!LoadMesh("Models/pedestal.dat", pedestal)) printf("단상 모델 없음: Models/pedestal.dat (단상 없이 진행)\n");
-    LoadSettings();                                  // 감도·시야각·전체 화면 (없으면 기본값)
+    LoadSettings();                                  // 감도·시야각·전체 화면·음량 (없으면 기본값)
+    {   // 소리: 처음 재생할 때 끊기지 않게 미리 연다 (Sounds/)
+        static const char* kPre[] = { "footstep1", "footstep2", "footstep3", "pickup1", "pickup2", "repair", "repair_lamp", "mino_talk",
+                                      "eye_cast", "thread_cast", "dash", "escape" };
+        for (const char* n : kPre) Sound::Preload(n);
+    }
     Reset();
     OpenMenu(Screen::Title);
     return true;
@@ -263,6 +269,8 @@ std::vector<Game::MenuItem> Game::MenuItems() const
                  E(Act::Fov, "시야각", std::to_string(settings.fov) + "°"),
                  E(Act::Fullscreen, "전체 화면", settings.fullscreen ? "켬" : "끔"),
                  E(Act::HeadBob, "화면 흔들림", settings.headBob ? "켬" : "끔"),
+                 E(Act::SfxVolume, "효과음 크기", std::to_string(settings.sfxVolume)),
+                 E(Act::MusicVolume, "배경음 크기", std::to_string(settings.musicVolume)),
                  E(Act::Back, "돌아가기") };
     case Screen::Confirm:
         return { E(Act::Yes, "예"), E(Act::No, "아니오") };
@@ -345,6 +353,13 @@ void Game::Activate(Act a, int side)
     case Act::InvertY:    settings.invertY = !settings.invertY; break;
     case Act::Fullscreen: settings.fullscreen = !settings.fullscreen; break;
     case Act::HeadBob:    settings.headBob = !settings.headBob; break;
+    case Act::SfxVolume: case Act::MusicVolume: {   // 0~10, Enter는 다음 값 (10 다음은 0)
+        int& vol = a == Act::SfxVolume ? settings.sfxVolume : settings.musicVolume;
+        int v = vol + (side ? side : 1);
+        if (!side && v > 10) v = 0;
+        vol = std::clamp(v, 0, 10);
+        break;
+    }
     case Act::Back:       OpenMenu(settingsBack, settingsBackSel); break;
     case Act::Yes: {
         std::function<void()> f = askYes; askYes = nullptr;
@@ -357,7 +372,8 @@ void Game::Activate(Act a, int side)
         if (askBack == Screen::None) Resume(); else OpenMenu(askBack, askBackSel);
         break;
     }
-    if (a == Act::Sensitivity || a == Act::Fov || a == Act::InvertY || a == Act::Fullscreen || a == Act::HeadBob) { ApplySettings(); SaveSettings(); }
+    if (a == Act::Sensitivity || a == Act::Fov || a == Act::InvertY || a == Act::Fullscreen || a == Act::HeadBob
+        || a == Act::SfxVolume || a == Act::MusicVolume) { ApplySettings(); SaveSettings(); }
 }
 
 void Game::Ask(const std::string& text, std::function<void()> yes, Screen back, int backSelected)
@@ -414,6 +430,7 @@ void Game::Interact()
     if (NearBars()) {
         if (!metMinotaur) {
             metMinotaur = true;
+            Sound::Play("mino_talk", 0.9f);
             ShowMessage("“겁낼 것 없다. 나도 이 미궁에 갇힌 몸이야.\n"
                         "미궁 어딘가에 망가진 유물들이 있다. 찾아오면 내가 고쳐 주마.\n"
                         "유물의 힘을 되찾으면, 막혀 있던 길도 지나갈 수 있을 게다.”", 7.0f);
@@ -434,7 +451,11 @@ void Game::Interact()
             if (key) text += std::string("\n") + key + "를 눌러 사용할 수 있습니다.";
             messageQueue.push_back({ text, 4.0f });
         }
-        if (any) { message.clear(); messageTime = 0; }   // 능력 코드가 띄운 메시지는 지우고, 대기열의 복원 문구가 차례로 나온다 (복원 장면이 있으면 끝난 뒤에)
+        if (any) {   // 능력 코드가 띄운 메시지는 지우고, 대기열의 복원 문구가 차례로 나온다 (복원 장면이 있으면 끝난 뒤에)
+            message.clear(); messageTime = 0;
+            Sound::Play("repair");                                                   // 수리 소리 (복원 장면과 함께)
+            if (!restoreQueue.empty() && restoreQueue.front() == 0) Sound::Play("repair_lamp", 0.8f);   // 등불(items[0])이면 함께
+        }
         else ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
         if (!restoreQueue.empty()) PlayNextRestore();   // 수리 장면을 보여 준 뒤 게임으로 (메시지는 그 뒤에 보인다)
         return;
@@ -446,6 +467,7 @@ void Game::Interact()
             it.carried = true;
             it.foundAt = time;
             ShowMessage(std::string("유물 발견 · ") + it.name + "\n창살 앞으로 돌아가 미노타우르스에게 건네세요.");
+            Sound::Play(SoundRand(2) ? "pickup2" : "pickup1");
             return;
         }
     }
@@ -487,9 +509,50 @@ void Game::DevStart()
     ShowMessage("개발자 모드 · 유물 4개를 모두 들고 시작합니다.\n창살 앞에서 미노타우르스에게 건네면 능력이 생깁니다.", 6.0f);
 }
 
+// ───────────── 소리 ─────────────
+int Game::SoundRand(int n) { soundRng = soundRng * 1664525u + 1013904223u; return (int)((soundRng >> 8) % (unsigned)n); }
+
+// 배경: 미로 안(플레이·복원 장면)에서는 바람 소리를 작게 계속, 플레이 중에는 20~40초마다 미로 소리 하나를 무작위로.
+// 미노타우르스 숨소리는 가까울수록 크게 (약 8 거리 밖에서는 꺼짐). 메뉴가 열려 있으면 숨소리·실 소리는 끈다
+void Game::UpdateAudio(float dt)
+{
+    const bool inMaze = state == State::Play || state == State::Restore;
+    const bool playing = state == State::Play && screen == Screen::None;
+    if (inMaze) Sound::Loop("amb_wind", 0.35f, true); else Sound::StopLoop("amb_wind");
+    float breath = 0;
+    if (playing && hasMinotaur) breath = 0.85f * std::clamp(1.0f - (std::hypot(player.x - minoX, player.z - minoZ) - 2.0f) / 6.0f, 0.0f, 1.0f);
+    if (breath > 0.02f) Sound::Loop("mino_breath", breath); else Sound::StopLoop("mino_breath");
+    if (!playing) Sound::StopLoop("thread_loop");        // 실 소리는 실타래 능력(AriadneThread.cpp)이 켠다
+    if (!playing) return;
+    if ((ambientTimer -= dt) <= 0) {
+        static const char* kAmb[] = { "amb_eerie", "amb_maze", "amb_stone1", "amb_stone2", "amb_dust", "amb_drip1", "amb_drip2", "amb_music" };
+        const int i = SoundRand(8);
+        Sound::Play(kAmb[i], i == 7 ? 0.5f : 0.7f, true);
+        ambientTimer = 20 + SoundRand(21) + (i == 7 ? 100.0f : 0.0f);   // 배경음악(113초)이면 끝날 때까지 기다린다
+    }
+}
+
+// 발자국: 실제로 걸은 거리 kStepLen(헤드 밥 한 걸음과 같은 1.1)마다 한 번, 세 소리 중 직전과 다른 것.
+// 멈췄다가 걷기 시작하면 곧 첫 발자국이 나게 하고, 대쉬처럼 아주 빠른 이동은 발소리를 내지 않는다
+void Game::StepSounds(float dist, float dt)
+{
+    const float kStepLen = 1.1f;
+    if (dist < 1e-4f) { if ((stillTime += dt) > 0.25f) stepDist = kStepLen * 0.7f; return; }
+    stillTime = 0;
+    if (dt > 0 && dist / dt > 7.0f) return;
+    if ((stepDist += dist) < kStepLen) return;
+    stepDist -= kStepLen;
+    int i = SoundRand(3);
+    if (i == lastStep) i = (i + 1 + SoundRand(2)) % 3;
+    lastStep = i;
+    static const char* kStep[3] = { "footstep1", "footstep2", "footstep3" };
+    Sound::Play(kStep[i], 0.3f);                         // 발소리는 다른 효과음보다 작게
+}
+
 void Game::Update(float dt)
 {
     lastDt = dt;
+    UpdateAudio(dt);
     if (Cinematic* c = CurrentCinematic()) {  // Space를 kSkipHold초 누르고 있으면 건너뛰기 (한 번만)
         if (skipHeld && (skipHold += dt) >= kSkipHold) { c->Skip(); skipHeld = false; skipHold = 0; }
     }
@@ -537,7 +600,9 @@ void Game::Update(float dt)
     PushOutOfPedestals();
     // 걷기와 능력(대쉬) 이동을 합친 거리. 단상에 밀려 되돌아간 만큼은 빼고(밀어 넣은 뒤라 제자리면 0),
     // 아래 KeepSafe의 순간 되돌림은 걸음이 아니므로 넣지 않는다
-    player.UpdateBob(std::hypot(player.x - startX, player.z - startZ), dt);
+    const float moved = std::hypot(player.x - startX, player.z - startZ);
+    player.UpdateBob(moved, dt);
+    StepSounds(moved, dt);
     KeepSafe();
 
     // 출구 칸에 들어가면 탈출
@@ -545,6 +610,7 @@ void Game::Update(float dt)
     maze.CellOf(player.x, player.z, pc, pr);
     if (maze.exitOpen && maze.Find('X', c, r) && c == pc && r == pr) {
         state = State::Clear;
+        Sound::Play("escape");
         OpenMenu(Screen::Clear);
         glutSetCursor(GLUT_CURSOR_LEFT_ARROW);
     }
@@ -952,7 +1018,7 @@ std::string Game::DataDir()
 
 std::string Game::SavePath() { return DataDir() + "\\save.txt"; }
 
-// 설정 파일: 줄마다 "이름 값" (sensitivity 1~10, invertY 0|1, fov 60~90, fullscreen 0|1, headBob 0|1). 범위를 벗어나면 잘라 쓴다
+// 설정 파일: 줄마다 "이름 값" (sensitivity 1~10, invertY 0|1, fov 60~90, fullscreen 0|1, headBob 0|1, sfxVolume·musicVolume 0~10). 범위를 벗어나면 잘라 쓴다
 void Game::LoadSettings()
 {
     FILE* f = std::fopen((DataDir() + "\\settings.txt").c_str(), "r");
@@ -965,6 +1031,8 @@ void Game::LoadSettings()
         else if (k == "fov") settings.fov = std::clamp(v, 60, 90);
         else if (k == "fullscreen") settings.fullscreen = v != 0;
         else if (k == "headBob") settings.headBob = v != 0;
+        else if (k == "sfxVolume") settings.sfxVolume = std::clamp(v, 0, 10);
+        else if (k == "musicVolume") settings.musicVolume = std::clamp(v, 0, 10);
     }
     std::fclose(f);
 }
@@ -973,8 +1041,9 @@ void Game::SaveSettings() const
 {
     FILE* f = std::fopen((DataDir() + "\\settings.txt").c_str(), "w");
     if (!f) return;
-    std::fprintf(f, "sensitivity %d\ninvertY %d\nfov %d\nfullscreen %d\nheadBob %d\n",
-                 settings.sensitivity, settings.invertY ? 1 : 0, settings.fov, settings.fullscreen ? 1 : 0, settings.headBob ? 1 : 0);
+    std::fprintf(f, "sensitivity %d\ninvertY %d\nfov %d\nfullscreen %d\nheadBob %d\nsfxVolume %d\nmusicVolume %d\n",
+                 settings.sensitivity, settings.invertY ? 1 : 0, settings.fov, settings.fullscreen ? 1 : 0, settings.headBob ? 1 : 0,
+                 settings.sfxVolume, settings.musicVolume);
     std::fclose(f);
 }
 
@@ -983,6 +1052,8 @@ void Game::ApplySettings()
     player.mouseSensitivity = 0.04f + 0.02f * (settings.sensitivity - 1);   // 1 → 0.04, 5 → 0.12(기본), 10 → 0.22 (도/픽셀)
     player.fovBase = player.fov = (float)settings.fov;
     player.bobEnabled = settings.headBob;
+    // 설정 10 = 실제 재생 크기 효과음 0.48·배경음 0.36 (처음 들어 본 효과음 8·배경음 6의 60%)
+    Sound::SetVolumes(settings.sfxVolume / 10.0f * 0.48f, settings.musicVolume / 10.0f * 0.36f);
     if (settings.fullscreen != fullscreenNow) {              // 바뀌었을 때만 창을 건드린다
         fullscreenNow = settings.fullscreen;
         if (fullscreenNow) glutFullScreen(); else glutLeaveFullScreen();
