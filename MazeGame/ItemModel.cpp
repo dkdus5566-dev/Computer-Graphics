@@ -204,6 +204,16 @@ bool ItemModel::Load(const char* path)
     glDisable(GL_CULL_FACE); glDepthMask(GL_TRUE); glDisable(GL_BLEND);
     glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zero);
     glEndList();
+    // 부품 하나씩 (그림자 퍼즐: 부품마다 다른 변환)
+    partLists.clear();
+    for (const Instance& i : list) {
+        const unsigned id = glGenLists(1);
+        glNewList(id, GL_COMPILE);
+        DrawPart(*i.part, *i.mesh, i.M);
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, zero);
+        glEndList();
+        partLists.push_back(id);
+    }
 
     loaded = true;
     printf("아이템 %s: 부품 %d개, 삼각형 %d개, 높이 %.3f%s\n", path, (int)list.size(), triangles,
@@ -213,3 +223,4 @@ bool ItemModel::Load(const char* path)
 
 void ItemModel::DrawOpaque() const      { if (loaded) glCallList(listOpaque); }
 void ItemModel::DrawTransparent() const { if (loaded) glCallList(listTransparent); }
+void ItemModel::DrawSinglePart(int i) const { if (loaded && i >= 0 && i < (int)partLists.size()) glCallList(partLists[i]); }

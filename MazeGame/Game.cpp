@@ -62,6 +62,7 @@ bool Game::Init()
     maze.Build();
     for (Item& it : items) it.model.Load(it.file);   // 없으면 임시 구로 그린다
     keyItem.model.Load(keyItem.file);
+    if (!puzzle.Setup(maze, &keyItem.model, kPedHeight)) printf("그림자 퍼즐 없음 (K 칸 주변에 벽·길이 맞지 않거나 열쇠 모델 없음) → 열쇠가 처음부터 단상 위에\n");
     lockModel.Load("Models/lock.item");              // 없으면 자물쇠 없이 그린다
     ending[0].Load("Story/ending1.txt");             // 엔딩: 오프닝처럼 자막과 함께 (없으면 바로 탈출 화면)
     ending[1].Load("Story/ending2.txt");
@@ -110,8 +111,11 @@ void Game::Reset()
         it.carried = it.delivered = false;
         it.foundAt = -100;
     }
-    keyItem.onMap = maze.Find('K', c, r);
-    if (keyItem.onMap) maze.CellCenter(c, r, keyItem.x, keyItem.z);
+    // 열쇠: K 칸 그림자 퍼즐을 풀면 그 단상 위에 나타난다 (퍼즐을 놓을 수 없는 지도면 처음부터 단상 위에)
+    puzzle.Reset();
+    const bool hasKey = maze.Find('K', c, r);
+    if (hasKey) maze.CellCenter(c, r, keyItem.x, keyItem.z);
+    keyItem.onMap = hasKey && !puzzle.Ready();
     keyItem.carried = keyItem.delivered = false;
     keyItem.foundAt = -100;
     endingNow = -1;
@@ -183,6 +187,10 @@ void Game::KeyDown(unsigned char key)
         return;
     }
     if (state != State::Play) return;
+    if (puzzle.Active()) {                   // 그림자 퍼즐 화면: E·Esc 돌아가기 (돌리기는 Update에서 키를 누르고 있는 동안)
+        if (key == 'e' || key == 27) { puzzle.Leave(); mouseCentered = false; }
+        return;
+    }
     if (key == 27) { Pause(); return; }      // Esc: 일시정지 메뉴 (진행은 그대로)
     if (key == 'e') Interact();
     World w = MakeWorld(0);
@@ -220,6 +228,7 @@ void Game::SpecialDown(int key)
         Ask("저장한 곳에서 다시 시작할까요?\n지금 진행 중 저장하지 않은 부분은 사라집니다.", [this] { if (!LoadGame()) Resume(); }, Screen::None, 0);
         return;
     }
+    if (puzzle.Active()) return;             // 퍼즐 화면에서는 능력(대쉬 등)을 쓰지 않는다
     World w = MakeWorld(0);
     for (const Ability& a : RegisteredAbilities()) if (a.onSpecial && IsDelivered(a.item)) a.onSpecial(w, key);
 }
@@ -236,6 +245,7 @@ void Game::MouseMove(int x, int y, int w, int h)
         return;
     }
     if (state != State::Play) return;
+    if (puzzle.Active()) { mouseCentered = false; return; }   // 퍼즐 화면은 시점 고정
     const int cx = w / 2, cy = h / 2;
     if (!mouseCentered) { mouseCentered = true; glutWarpPointer(cx, cy); return; }
     const int dx = x - cx, dy = y - cy;
@@ -488,6 +498,11 @@ void Game::Interact()
             return;
         }
     }
+    if (puzzle.Ready() && !puzzle.Solved() && std::hypot(player.x - puzzle.x, player.z - puzzle.z) < kPickRange) {
+        puzzle.Enter();                      // 그림자 퍼즐 화면으로
+        message.clear(); messageTime = 0;
+        return;
+    }
     if (keyItem.onMap && !keyItem.carried && !keyItem.delivered && std::hypot(player.x - keyItem.x, player.z - keyItem.z) < kPickRange) {
         keyItem.carried = true;
         keyItem.foundAt = time;
@@ -550,6 +565,7 @@ void Game::DevStart()
     BeginPlay();
     for (Item& it : items) { it.carried = true; it.delivered = false; it.foundAt = time; }
     keyItem.carried = true; keyItem.foundAt = time;
+    puzzle.SetSolved(); keyItem.onMap = true;   // 퍼즐은 풀린 것으로
     ShowMessage("개발자 모드 · 유물 4개와 열쇠를 들고 시작합니다.\n창살 앞에서 미노타우르스에게 건네면 능력이 생기고, 한 번 더 E를 누르면 자물쇠를 엽니다.", 6.0f);
 }
 
@@ -626,9 +642,24 @@ void Game::Update(float dt)
     const float startX = player.x, startZ = player.z;   // 헤드 밥: 이번 프레임에 실제로 움직인 거리를 잰다
     maze.hiddenOpen = IsDelivered('A');                  // 아르고스의 눈을 전달한 뒤로는 가짜 벽을 지나갈 수 있다
 
+    // 그림자 퍼즐: 퍼즐 화면이면 A D·← → 좌우로 돌리기, W S·↑ ↓ 앞뒤로 기울이기 (플레이어는 움직이지 않는다)
+    const bool inPuzzle = puzzle.Active();
+    {
+        const int turn = inPuzzle ? (int)(keys['d'] || special[GLUT_KEY_RIGHT]) - (int)(keys['a'] || special[GLUT_KEY_LEFT]) : 0;
+        const int tilt = inPuzzle ? (int)(keys['w'] || special[GLUT_KEY_UP]) - (int)(keys['s'] || special[GLUT_KEY_DOWN]) : 0;
+        switch (puzzle.Update(dt, turn, tilt)) {
+        case ShadowPuzzle::Event::Solved: Sound::Play("repair"); break;   // 그림자가 열쇠 모양 → 조각이 모이기 시작
+        case ShadowPuzzle::Event::Merged:                                 // 다 모임 → 진짜 열쇠가 단상 위에, 게임 화면으로
+            keyItem.onMap = true; keyItem.foundAt = time; mouseCentered = false;
+            ShowMessage("흩어져 있던 조각들이 하나로 모여 감옥의 열쇠가 되었다.", 4.0f);
+            break;
+        default: break;
+        }
+    }
+
     // 회전: ← →
-    if (special[GLUT_KEY_LEFT])  player.yaw -= player.turnSpeed * dt;
-    if (special[GLUT_KEY_RIGHT]) player.yaw += player.turnSpeed * dt;
+    if (!inPuzzle && special[GLUT_KEY_LEFT])  player.yaw -= player.turnSpeed * dt;
+    if (!inPuzzle && special[GLUT_KEY_RIGHT]) player.yaw += player.turnSpeed * dt;
 
     // 이동: W S / ↑ ↓ 앞뒤, A D 옆걸음. 앞쪽 벡터 f = (sin yaw, −cos yaw), 오른쪽 = (cos yaw, sin yaw)
     float f = 0, s = 0;
@@ -636,7 +667,7 @@ void Game::Update(float dt)
     if (keys['s'] || special[GLUT_KEY_DOWN]) f -= 1;
     if (keys['d']) s += 1;
     if (keys['a']) s -= 1;
-    if (f != 0 || s != 0) {
+    if ((f != 0 || s != 0) && !inPuzzle) {
         float fx, fz; player.Forward(fx, fz);
         float mx = fx * f - fz * s, mz = fz * f + fx * s;
         const float len = std::sqrt(mx * mx + mz * mz);
@@ -761,9 +792,13 @@ void Game::DrawPedestal(float x, float z) const
 void Game::PushOutOfPedestals()
 {
     if (pedestal.Empty()) return;
-    for (int i = 0; i <= 4; ++i) {           // 유물 4개 + 열쇠
+    if (puzzle.Ready()) {                    // 그림자 퍼즐의 화로 (반지름 0.22 원)
+        const float dx = player.x - puzzle.bx, dz = player.z - puzzle.bz, d = std::hypot(dx, dz), rr = player.radius + 0.22f;
+        if (d < rr && d > 1e-4f) player.Move(maze, dx / d * (rr - d + 1e-3f), dz / d * (rr - d + 1e-3f));
+    }
+    for (int i = 0; i <= 4; ++i) {           // 유물 4개 + 열쇠(퍼즐 단상)
         const Item& it = i < 4 ? items[i] : keyItem;
-        if (!it.onMap) continue;
+        if (!it.onMap && !(i == 4 && puzzle.Ready())) continue;
         const float nx = std::clamp(player.x, it.x - kPedHalf, it.x + kPedHalf);
         const float nz = std::clamp(player.z, it.z - kPedHalf, it.z + kPedHalf);
         float dx = player.x - nx, dz = player.z - nz, d = std::sqrt(dx * dx + dz * dz);
@@ -842,7 +877,8 @@ void Game::Draw(int w, int h)
         glMatrixMode(GL_MODELVIEW); glLoadIdentity();
 
         // 플레이어가 든 불빛: 카메라를 곱하기 전에 (0,0,0)에 두면 눈 좌표계 원점 = 항상 플레이어 위치
-        GLfloat lp[] = { 0, 0, 0, 1 }, ld[] = { 1.0f, 0.86f, 0.66f, 1 }, ls[] = { 0.6f, 0.55f, 0.45f, 1 };
+        const float hand = puzzle.Active() ? 0.35f : 1.0f;   // 그림자 퍼즐 화면에서는 손 불빛을 줄여 화로 빛·그림자가 또렷하게
+        GLfloat lp[] = { 0, 0, 0, 1 }, ld[] = { 1.0f * hand, 0.86f * hand, 0.66f * hand, 1 }, ls[] = { 0.6f * hand, 0.55f * hand, 0.45f * hand, 1 };
         glLightfv(GL_LIGHT0, GL_POSITION, lp); glLightfv(GL_LIGHT0, GL_DIFFUSE, ld); glLightfv(GL_LIGHT0, GL_SPECULAR, ls);
         glLightf(GL_LIGHT0, GL_CONSTANT_ATTENUATION, 1.0f);
         // 감쇠: 밝기 배율 = 1 / (1 + l·d + q·d²), d = 불빛에서 면까지 거리.
@@ -855,10 +891,13 @@ void Game::Draw(int w, int h)
         // 머리 위 천장(깊이 ≈ 0)은 거의 받지 않고, 앞으로 뻗은 통로만 어둠에 묻힌다
         GLfloat fog[] = { 0, 0, 0, 1 };
         glEnable(GL_FOG); glFogi(GL_FOG_MODE, GL_LINEAR); glFogfv(GL_FOG_COLOR, fog);
-        glFogf(GL_FOG_START, viewDistance * 0.5f); glFogf(GL_FOG_END, viewDistance);   // 가시거리의 절반까지는 안개 없음
+        // 그림자 퍼즐 화면은 벽까지 약 7이라 등불 전이라도 보이게 안개를 9 이상으로
+        const float fogEnd = puzzle.Active() ? std::max(viewDistance, 9.0f) : viewDistance;
+        glFogf(GL_FOG_START, fogEnd * 0.5f); glFogf(GL_FOG_END, fogEnd);   // 가시거리의 절반까지는 안개 없음
 
-        // View: 카메라
-        player.ApplyCamera();
+        // View: 카메라 (그림자 퍼즐 화면이면 화로 뒤 고정 시점)
+        if (puzzle.Active()) puzzle.ApplyCamera(); else player.ApplyCamera();
+        puzzle.SetupLight(time);             // 화로 불빛 (GL_LIGHT2, 월드 좌표)
 
         // 미노타우르스 방의 횃불: 카메라를 곱한 뒤에 월드 좌표로 두면 방 안에 고정된다
         if (hasMinotaur) {
@@ -873,11 +912,12 @@ void Game::Draw(int w, int h)
         // 1) 불투명한 것 → 2) 반투명한 것 (깊이 버퍼를 먼저 채워야 투명한 것 뒤가 올바르게 가려진다)
         maze.Draw(time);
         for (const Item& it : items) if (it.onMap) DrawPedestal(it.x, it.z);   // 아이템을 가져가도 단상은 남는다
-        if (keyItem.onMap) DrawPedestal(keyItem.x, keyItem.z);
+        if (keyItem.onMap || puzzle.Ready()) DrawPedestal(keyItem.x, keyItem.z);
         for (const Item& it : items) DrawItem(it, false);
         DrawItem(keyItem, false);
         DrawMinotaur();
         DrawLock();
+        puzzle.Draw(time);                   // 화로·조형물·벽의 빛과 그림자 (불투명한 것을 다 그린 뒤: 깊이로 가린 곳을 뺀다)
         World wd = MakeWorld(lastDt);
         for (const Ability& a : RegisteredAbilities()) if (a.drawWorld && IsDelivered(a.item)) a.drawWorld(wd);
         for (const Item& it : items) DrawItem(it, true);
@@ -917,6 +957,11 @@ void Game::DrawHud(int w, int h)
             TextRender::Draw("WASD 이동   ·   ↑ ↓ 앞뒤 이동   ·   ← → 회전   ·   마우스 시점 조절", w / 2.0f, 22 * k + footS * 1.5f, footS, 0.72f, 0.72f, 0.72f, 1, 1);
             TextRender::Draw("E 대화 / 유물 줍기 / 건네기   ·   F5 저장   ·   F9 불러오기   ·   Esc 일시정지", w / 2.0f, 22 * k, footS, 0.72f, 0.72f, 0.72f, 1, 1);
         }
+    } else if (state == State::Play && puzzle.Active()) {
+        // 그림자 퍼즐 화면: 조작 안내만
+        const float K = Hud::K();
+        TextRender::Draw("벽에 비친 그림자가 무엇을 닮았는지 맞춰 보세요.", w / 2.0f, h - 64 * K, 26 * K, 0.96f, 0.86f, 0.62f, 1, 1);
+        TextRender::Draw("A D  좌우로 돌리기    ·    W S  앞뒤로 기울이기    ·    E  돌아가기", w / 2.0f, 40 * K, 20 * K, 0.90f, 0.88f, 0.80f, 1, 1);
     } else if (state == State::Play) {
         // 조준점: 작은 점 (그림자 + 흰 점)
         glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -933,6 +978,7 @@ void Game::DrawHud(int w, int h)
                  : metMinotaur && keyItem.carried ? "열쇠로 자물쇠 열기" : "미노타우르스와 대화하기";
         }
         if (keyItem.onMap && !keyItem.carried && !keyItem.delivered && std::hypot(player.x - keyItem.x, player.z - keyItem.z) < kPickRange) hint = "감옥의 열쇠 줍기";
+        if (puzzle.Ready() && !puzzle.Solved() && std::hypot(player.x - puzzle.x, player.z - puzzle.z) < kPickRange) hint = "조형물 살펴보기";
         for (const Item& it : items)
             if (it.onMap && !it.carried && !it.delivered && std::hypot(player.x - it.x, player.z - it.z) < kPickRange) hint = std::string(it.name) + " 줍기";
         if (!hint.empty() && screen == Screen::None) Hud::KeyHint(w / 2.f, h * 0.30f, "E", hint);
@@ -1148,6 +1194,7 @@ bool Game::SaveGame()
     std::fprintf(f, "met %d\n", metMinotaur ? 1 : 0);
     for (const Item& it : items) std::fprintf(f, "item %c %d %d\n", it.letter, it.carried ? 1 : 0, it.delivered ? 1 : 0);
     std::fprintf(f, "item K %d %d\n", keyItem.carried ? 1 : 0, keyItem.delivered ? 1 : 0);   // 열쇠 (예전 저장 파일에는 없음 → 처음 상태)
+    std::fprintf(f, "puzzle %d\n", puzzle.Solved() ? 1 : 0);   // 그림자 퍼즐을 풀었는가
     for (int r = 0; r < maze.Rows(); ++r)                    // 사라지기 시작한 가짜 벽 (불러오면 사라진 상태)
         for (int c = 0; c < maze.Cols(); ++c)
             if (maze.At(c, r) == '%' && maze.FakeAlpha(c, r) < 1.0f) std::fprintf(f, "fakegone %d %d\n", c, r);
@@ -1161,7 +1208,7 @@ bool Game::LoadGame()
     FILE* f = std::fopen(SavePath().c_str(), "r");
     if (!f) { ShowMessage("저장된 게임이 없습니다."); return false; }
     Reset();                                                 // 처음 상태에서 저장 내용을 덮어쓴다
-    char word[32]; int version = 0;
+    char word[32]; int version = 0; bool puzzleSolved = false;
     while (std::fscanf(f, "%31s", word) == 1) {
         const std::string k = word;
         if (k == "version") std::fscanf(f, "%d", &version);
@@ -1174,8 +1221,10 @@ bool Game::LoadGame()
             if (letter == 'K') { keyItem.carried = carried != 0; keyItem.delivered = delivered != 0; }
         }
         else if (k == "fakegone") { int c = 0, r = 0; std::fscanf(f, "%d %d", &c, &r); maze.SetFakeAlpha(c, r, 0.0f); }
+        else if (k == "puzzle") { int v = 0; std::fscanf(f, "%d", &v); puzzleSolved = v != 0; }
     }
     std::fclose(f);
+    if (puzzle.Ready() && (puzzleSolved || keyItem.carried || keyItem.delivered)) { puzzle.SetSolved(); keyItem.onMap = true; }
     if (version != 1 || maze.Collides(player.x, player.z, player.radius)) {   // 지도가 바뀌어 벽 안이면 시작 위치로
         int c, r; if (maze.Find('S', c, r)) maze.CellCenter(c, r, player.x, player.z);
     }

@@ -11,6 +11,7 @@
 //   BAND y0 y1 #RRGGBB    부품 원래 좌표에서 삼각형 중심 높이가 y0~y1이면 이 색 (띠 장식)
 // 변환은 **적은 순서대로** 정점에 적용된다 (예: S → RX → T).
 // OpenGL로 쓰면 반대 순서로 호출한 것과 같다: glTranslatef → glRotatef → glScalef.
+#include <vector>
 #include "Vec3.h"
 
 class ItemModel {
@@ -19,6 +20,8 @@ public:
     void DrawOpaque() const;        // 불투명 부품
     void DrawTransparent() const;   // 반투명 부품 — 장면의 불투명한 것을 모두 그린 뒤 호출
     bool Loaded() const { return loaded; }
+    int  PartCount() const { return (int)partLists.size(); }
+    void DrawSinglePart(int i) const;   // 부품 하나만 (불투명·반투명 구분 없이) — 그림자 퍼즐처럼 부품마다 다른 변환을 줄 때
 
     Vec3 boundsMin, boundsMax;      // 조립된 전체 모양의 경계 상자 (게임에서 크기 맞추기·배치용)
     int  triangles = 0;
@@ -26,4 +29,5 @@ public:
 private:
     bool loaded = false;
     unsigned listOpaque = 0, listTransparent = 0;   // 디스플레이 리스트 (한 번 만들어 두고 매 프레임 호출)
+    std::vector<unsigned> partLists;                // 부품별 디스플레이 리스트 (.item에 적힌 순서, REPEAT_Y는 하나씩)
 };
