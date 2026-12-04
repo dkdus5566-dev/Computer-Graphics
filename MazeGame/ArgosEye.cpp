@@ -16,7 +16,7 @@
 namespace {
 const float kCooldown = 8.0f;    // 다시 쓸 수 있을 때까지 (초, 사용 시작부터)
 const float kWaveSpeed = 10.0f;  // 음파가 퍼지는 속도 (월드 단위/초, 한 칸 = 2)
-const float kWaveMax = 22.0f;    // 음파가 닿는 최대 반지름 (약 11칸)
+const float kWaveMax = 28.6f;    // 음파가 닿는 최대 반지름 (약 14칸)
 const float kPingTime = 4.0f;    // 음파에 닿은 대상을 보여 주는 시간 (초)
 const float kBlue[3] = { 0.55f, 0.80f, 1.0f };
 const float kPi = 3.14159265f;
