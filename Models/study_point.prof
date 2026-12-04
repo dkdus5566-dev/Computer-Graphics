@@ -1,0 +1,7 @@
+# SOR profile (x = radius, y = height)
+SLICES = 8
+CURVE = 0
+POINTS = 3
+0.000000 0.002000
+0.002000 0.000000
+0.000000 0.000000
