@@ -10,6 +10,7 @@
 #include "Menu.h"
 #include "Mesh.h"
 #include "Player.h"
+#include "ShadowPuzzle.h"
 
 class Game {
 public:
@@ -135,9 +136,9 @@ private:
         { 'T', "아리아드네의 실타래", "Models/ariadne.item", 0.50f, { 0.95f, 0.35f, 0.35f } },
     };
     // 감옥의 열쇠: 유물 4칸·복원 장면과 따로 관리하는 다섯 번째 물건 (지도의 K). carried = 들고 있음, delivered = 자물쇠를 엶
-    // 그림자 퍼즐이 생기면 퍼즐을 풀었을 때 나타나게 바꾼다
     Item  keyItem = { 'K', "감옥의 열쇠", "Models/key.item", 0.50f, { 0.85f, 0.60f, 0.30f } };
     ItemModel lockModel;                 // 창살에 걸린 자물쇠 (Models/lock.item)
+    ShadowPuzzle puzzle;                 // K 칸의 그림자 퍼즐: 풀면 그 단상에 열쇠가 나타난다
     void  DrawLock() const;
     float minoX = 0, minoZ = 0, barsX = 0, barsZ = 0;   // 미노타우르스와 창살 위치
     bool  hasMinotaur = false, metMinotaur = false;
