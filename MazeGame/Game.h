@@ -75,9 +75,9 @@ private:
 
     // ── 메뉴: 시작 화면·일시정지·설정·확인창·탈출 화면 ──
     // screen이 None이 아니면 메뉴가 입력을 받고, 플레이 중이면 시간이 멈춘다 (일시정지)
-    enum class Screen { None, Title, Pause, Settings, Confirm, Clear };
+    enum class Screen { None, Title, Pause, Settings, Confirm, Clear, Unlock };   // Unlock: 새 능력 안내 팝업
     enum class Act { NewGame, Continue, Resume, Save, Load, Settings, ToTitle, Quit,
-                     Sensitivity, InvertY, Fov, Fullscreen, HeadBob, SfxVolume, MusicVolume, Back, Yes, No };
+                     Sensitivity, InvertY, Fov, Fullscreen, HeadBob, SfxVolume, MusicVolume, Back, Yes, No, UnlockOk };
     struct MenuItem { Act act; Menu::Entry entry; };
     std::vector<MenuItem> MenuItems() const;
     void OpenMenu(Screen s, int selected = 0);
@@ -113,6 +113,10 @@ private:
     Cinematic restore[4];                // 유물 복원 장면 (Story/fix_<유물>.txt, items와 같은 순서). 글자 없이 그림만, 빠르게
     std::vector<int> restoreQueue;       // 재생할 복원 장면 (한꺼번에 여러 개를 전달하면 하나씩 이어서)
     int   restoreNow = -1;               // 지금 재생 중인 복원 장면
+    std::vector<int> unlockQueue;        // 복원 장면 뒤에 띄울 새 능력 안내 팝업 (items 번호, 전달한 순서대로)
+    int   unlockNow = -1;                // 지금 팝업으로 보여 주는 유물
+    int   unlockShownMs = 0;             // 팝업을 연 시각 (ms). 잠깐은 확인 입력을 받지 않는다 (장면 건너뛰려고 누르던 Space로 바로 닫히지 않게)
+    void  ShowNextUnlock();              // 다음 팝업을 연다. 더 없으면 게임으로 돌아간다
 
     // ── 소리 (Sound.h) ──
     void  UpdateAudio(float dt);         // 배경 바람·미노타우르스 숨소리 반복, 가끔 나는 미로 소리 (상태에 따라 켜고 끈다)

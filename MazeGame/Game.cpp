@@ -90,6 +90,7 @@ void Game::Reset()
     maze.exitOpen = maze.hiddenOpen = maze.pitsPassable = false;
     maze.ResetFakeWalls();
     restoreQueue.clear(); restoreNow = -1;
+    unlockQueue.clear(); unlockNow = -1;
     viewDistance = 4.5f;
     xray = false;
     metMinotaur = false;
@@ -155,15 +156,16 @@ void Game::DrawSilhouette(char target, float r, float g, float b) const
 void Game::ShowMessage(const std::string& text, float seconds) { message = text; messageTime = seconds; }
 
 namespace {
-// 한국어 조사 이/가: 마지막 글자(UTF-8 한글 음절)에 받침이 있으면 "이", 없으면 "가"
-const char* SubjectParticle(const std::string& word)
+// 새 능력 안내 팝업의 본문: 무엇이 생겼는지 + 어떤 키로 무엇을 하는지 (유물 글자 L H A T)
+std::string UnlockText(char letter)
 {
-    if (word.size() < 3) return "가";
-    const unsigned char* p = (const unsigned char*)word.data() + word.size() - 3;
-    if ((p[0] & 0xF0) != 0xE0) return "가";
-    const int cp = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
-    if (cp < 0xAC00 || cp > 0xD7A3) return "가";
-    return (cp - 0xAC00) % 28 ? "이" : "가";
+    switch (letter) {
+    case 'L': return "시야가 넓어졌습니다.\n어두운 통로에서도 훨씬 멀리 볼 수 있습니다.\n(누를 키 없이 바로 적용됩니다)";
+    case 'H': return "발걸음이 빨라졌습니다.\n[Shift]  앞으로 빠르게 돌진합니다.\n가시 구덩이 앞에서 쓰면 건너편까지 넘어갈 수 있습니다.";
+    case 'A': return "숨어 있던 가짜 벽이 미니맵에 드러나고, 지나갈 수 있습니다.\n[Q]  음파를 퍼뜨려 벽 너머의 유물과 미노타우르스를 비춥니다.";
+    case 'T': return "미궁의 출구가 열렸습니다.\n[T]  출구까지 이어지는 빛나는 실을 켜고 끕니다.";
+    default:  return "";
+    }
 }
 }
 
@@ -299,6 +301,8 @@ std::vector<Game::MenuItem> Game::MenuItems() const
         return { E(Act::Yes, "예"), E(Act::No, "아니오") };
     case Screen::Clear:
         return { E(Act::ToTitle, "시작 화면으로"), E(Act::Quit, "게임 종료") };
+    case Screen::Unlock:
+        return { E(Act::UnlockOk, "확인") };
     default:
         return {};
     }
@@ -321,6 +325,7 @@ void Game::MenuInput(int up, int side, bool activate, bool back)
         else if (screen == Screen::Settings) OpenMenu(settingsBack, settingsBackSel);
         else if (screen == Screen::Confirm) Activate(Act::No, 0);
         else if (screen == Screen::Title) Activate(Act::Quit, 0);   // 종료할지 묻는다
+        else if (screen == Screen::Unlock) Activate(Act::UnlockOk, 0);   // 능력 안내 팝업: Esc도 확인과 같다
         return;
     }
     const std::vector<MenuItem> list = MenuItems();
@@ -394,6 +399,9 @@ void Game::Activate(Act a, int side)
         askYes = nullptr;
         if (askBack == Screen::None) Resume(); else OpenMenu(askBack, askBackSel);
         break;
+    case Act::UnlockOk:                             // 다음 유물 팝업, 없으면 게임으로 (연 직후 0.6초는 무시)
+        if (glutGet(GLUT_ELAPSED_TIME) - unlockShownMs >= 600) ShowNextUnlock();
+        break;
     }
     if (a == Act::Sensitivity || a == Act::Fov || a == Act::InvertY || a == Act::Fullscreen || a == Act::HeadBob
         || a == Act::SfxVolume || a == Act::MusicVolume) { ApplySettings(); SaveSettings(); }
@@ -443,6 +451,9 @@ void Game::DrawMenu(int w, int h)
     case Screen::Confirm:  title = "확인"; body = askText; footer = "← → 또는 ↑ ↓ 고르기   ·   Enter 선택   ·   Esc 아니오"; break;
     case Screen::Clear:    title = "미궁을 탈출했습니다!"; footer = nav;
                            body = endingNow == 1 ? "미노타우르스와 함께 미궁 밖으로 나왔습니다." : "빛나는 실을 따라 마침내 미궁 밖으로 나왔습니다."; break;
+    case Screen::Unlock:
+        if (unlockNow >= 0) { title = std::string("새 능력 · ") + items[unlockNow].name; body = UnlockText(items[unlockNow].letter); }
+        footer = "Enter 또는 클릭  확인"; break;
     default: break;
     }
     menuLayout = Menu::Draw(w, h, title, body, entries, selected, footer, cy, style);
@@ -468,14 +479,10 @@ void Game::Interact()
             if (restore[&it - items].Loaded()) restoreQueue.push_back((int)(&it - items));   // 복원 장면 예약
             if (it.letter == 'T') maze.exitOpen = true;
             for (const Ability& a : RegisteredAbilities()) if (a.item == it.letter && a.onUnlock) a.onUnlock(w);
-            // 메시지는 유물마다 하나: "○○이 복원되었습니다." + 쓰는 키 (능력 코드가 띄운 기믹 설명은 쓰지 않는다)
-            // 등불은 키 없이 저절로 효과가 나므로 복원 문구만
-            const char* key = it.letter == 'H' ? "Shift" : it.letter == 'A' ? "Q" : it.letter == 'T' ? "T" : nullptr;
-            std::string text = std::string(it.name) + SubjectParticle(it.name) + " 복원되었습니다.";
-            if (key) text += std::string("\n") + key + "를 눌러 사용할 수 있습니다.";
-            messageQueue.push_back({ text, 4.0f });
+            // 안내는 유물마다 팝업 하나: 무엇이 생겼고 어떤 키로 쓰는지 (복원 장면이 끝난 뒤, 확인을 누르면 다음 팝업)
+            unlockQueue.push_back((int)(&it - items));
         }
-        if (any) {   // 능력 코드가 띄운 메시지는 지우고, 대기열의 복원 문구가 차례로 나온다 (복원 장면이 있으면 끝난 뒤에)
+        if (any) {   // 능력 코드가 띄운 메시지는 지우고, 팝업으로 안내한다
             message.clear(); messageTime = 0;
             Sound::Play("repair");                                                   // 수리 소리 (복원 장면과 함께)
             if (!restoreQueue.empty() && restoreQueue.front() == 0) Sound::Play("repair_lamp", 0.8f);   // 등불(items[0])이면 함께
@@ -485,7 +492,8 @@ void Game::Interact()
             ShowMessage("“그것은… 이 감옥의 열쇠로구나.\n허나 아직 되찾지 못한 유물이 남아 있다. 유물을 모두 되찾아 오너라.”", 5.0f);
         }
         else ShowMessage("“유물을 찾거든 내게 가져오너라. 다시 쓸 수 있게 고쳐 주마.”");
-        if (!restoreQueue.empty()) PlayNextRestore();   // 수리 장면을 보여 준 뒤 게임으로 (메시지는 그 뒤에 보인다)
+        if (!restoreQueue.empty()) PlayNextRestore();   // 수리 장면을 보여 준 뒤 능력 팝업 → 게임으로
+        else if (!unlockQueue.empty()) ShowNextUnlock();   // 복원 장면 파일이 없으면 바로 팝업
         return;
     }
     // 2) 가까운 아이템 줍기
@@ -530,6 +538,7 @@ void Game::PlayNextRestore()
         restoreNow = -1;
         state = State::Play;
         mouseCentered = false;               // 장면 동안 움직인 마우스로 시점이 튀지 않게
+        ShowNextUnlock();                    // 복원 장면이 다 끝나면 새 능력 안내 팝업
         return;
     }
     restoreNow = restoreQueue.front();
@@ -537,6 +546,21 @@ void Game::PlayNextRestore()
     restore[restoreNow].Start();
     state = State::Restore;
     skipHeld = false; skipHold = 0;          // 앞 장면을 건너뛸 때 누른 Space가 다음 장면까지 건너뛰지 않게
+}
+
+// 새 능력 안내 팝업: 대기열에서 하나씩 연다 (메뉴처럼 게임이 멈춘다). 확인을 누르면 다음 팝업, 더 없으면 게임으로
+void Game::ShowNextUnlock()
+{
+    if (unlockQueue.empty()) {
+        unlockNow = -1;
+        if (screen == Screen::Unlock) Resume();
+        return;
+    }
+    unlockNow = unlockQueue.front();
+    unlockQueue.erase(unlockQueue.begin());
+    OpenMenu(Screen::Unlock);
+    unlockShownMs = glutGet(GLUT_ELAPSED_TIME);
+    glutSetCursor(GLUT_CURSOR_LEFT_ARROW);   // 확인 버튼을 마우스로도 누를 수 있게
 }
 
 // 엔딩: 0 = 열쇠를 쓰지 않고 출구로 나감 (홀로 찾은 자유), 1 = 열쇠로 자물쇠를 엶 (함께 찾은 자유).
