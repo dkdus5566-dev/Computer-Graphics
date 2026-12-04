@@ -124,7 +124,7 @@ cd <저장소 폴더>
 - **미니맵:** 화면 오른쪽 위 원 안에 주변 약 4칸만 보인다 (`Game.cpp`의 `DrawMinimap`, 범위 `kMapRange`). 벽 안쪽은 검게 칠하고 벽과 길의 경계선을 그린다(가시 구덩이는 붉은 X, 창살은 금색 선), 바라보는 방향이 위쪽, 가짜 벽은 눈 전달 전에는 벽처럼·전달 후에는 파란 점선 칸, 아이템은 표시하지 않는다.
 - **지도:** `Maps/maze.txt` 글자로 고친다 (`#` 벽, `S` 시작, `M` 미노타우르스, `B` 창살, `%` 가짜 벽, `^` 가시 구덩이, `X` 출구, `L H A T` 아이템, `K` 그림자 퍼즐 → 감옥의 열쇠). 파일 맨 위 설명 참고.
 - **단상:** 아이템은 단상 위에 떠 있다. 단상은 분할 4인 SOR(`Models/pedestal.prof`/`.dat`, 옆면 4개가 위로 좁아지는 사다리꼴, 윗면은 낮은 피라미드)이고, 게임에서 면 법선과 돌 텍스처로 그린다. 플레이어는 단상을 통과하지 못한다.
-- **아이템 모델:** `Models/<아이템>.item`에 부품 `.dat`과 변환·색을 적는다. 형식은 `MazeGame/ItemModel.h` 맨 위 설명, 예시는 `Models/hermes.item`, `Models/lamp.item`. 파일이 없으면 게임에서 임시 구로 보인다. 아르고스는 `Models/argos.item`, 실타래는 `Models/ariadne.item`.
+- **아이템 모델:** `Models/<아이템>.item`에 부품 `.dat`과 변환·색을 적는다. 형식은 `MazeGame/ItemModel.h` 맨 위 설명, 예시는 `Models/hermes.item`, `Models/lamp.item`. 파일이 없으면 게임에서 임시 구로 보인다. 아르고스는 `Models/argos.item`, 실타래는 `Models/ariadne.item`. 미노타우르스는 `Models/study_minotaur_cloaked.item`(전신, 앞면 +z)을 키 2.1로 맞춰 칸 가운데 바닥에 세우고 플레이어 쪽으로 돌려 그린다 (`Game::DrawMinotaur`, 파일이 없으면 임시 모양).
 - **기본 버전:** `Lamp.cpp`, `ArgosEye.cpp`, `AriadneThread.cpp`는 게임 전체를 끝까지 해 볼 수 있도록 미로 기반 담당이 최소 기능만 넣어 둔 것이다. **각 담당이 자기 파일을 자유롭게 고치고 늘린다** (수치, 효과, 키 등).
 - **능력:** 미로 기반 파일은 고치지 않는다. 자기 파일(`MazeGame/<Item>.cpp`)에서 `RegisterAbility`를 한 번 호출한다. 예시와 쓸 수 있는 정보(`World`)는 `MazeGame/Ability.h`, 실제 예는 `MazeGame/HermesShoes.cpp`.
   - 등불: `w.viewDistance`(가시거리 = 안개가 완전히 짙어지는 거리, 기본 4.5)를 늘린다. 손에 든 불빛의 감쇠는 최소 7 기준이라 가시거리가 짧아도 머리 위 천장·가까운 벽은 어두워지지 않는다.
