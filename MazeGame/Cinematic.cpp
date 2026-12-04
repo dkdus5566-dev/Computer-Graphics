@@ -25,6 +25,9 @@ const float kFadeText   = 0.6f;      // 자막 페이드 인·아웃 (초)
 const float kCrossfade  = 2.0f;      // 장면 전환 (초): 앞 절반은 이전 그림이 검게 사라지고, 뒤 절반은 다음 그림이 나타난다
 const float kFadeEnd    = 1.5f;      // 마지막에 검은 화면으로 (초)
 const float kImageHold  = 4.5f;      // 자막 없는 장면을 보여 주는 시간 (초, 전환 2초 포함): 그림이 다 나온 뒤 약 2.5초 머문다
+// plain(유물 복원 장면): 확대·이동 없이 같은 구도로 고정하고, 검은 화면 없이 바로 겹쳐 바꿔 유물 위치가 흔들리지 않게 한다
+const float kCrossfadePlain = 0.9f;  // 그림끼리 바로 겹쳐 바꾸는 시간 (pace 적용 전)
+const float kImageHoldPlain = 2.8f;  // 그림 한 장 보여 주는 시간 (전환 포함, pace 적용 전) — pace 2.2면 약 1.3초
 
 // ───────────── 문자열·GDI+ 준비 ─────────────
 std::wstring Trim(const std::wstring& s)
@@ -230,9 +233,9 @@ void Cinematic::Update(float dt)
     if (!running) return;
     dt *= pace;                                          // 빠르게 재생하면 모든 연출 시간이 함께 줄어든다
     total += dt; sceneTime += dt;
-    crossfade = std::min(1.0f, crossfade + dt / kCrossfade);
+    crossfade = std::min(1.0f, crossfade + dt / (plain ? kCrossfadePlain : kCrossfade));
     const auto& bl = scenes[scene].blocks;
-    if (!skipping && !finishing && bl.empty() && sceneTime >= kImageHold) NextScene();   // 자막 없는 장면은 그림만 보여 주고 넘어간다
+    if (!skipping && !finishing && bl.empty() && sceneTime >= (plain ? kImageHoldPlain : kImageHold)) NextScene();   // 자막 없는 장면은 그림만 보여 주고 넘어간다
     if (skipping || finishing) {
         fadeOut += dt / (skipping ? 0.8f : kFadeEnd);
         if (fadeOut >= 1) running = false;
@@ -250,11 +253,14 @@ void Cinematic::DrawImage(int s, float alpha, float t, int w, int h)
     const float imgAspect = 16.0f / 9.0f, scrAspect = (float)w / h;
     float sw = 1, sh = 1;                                // 보일 텍스처 범위 (0~1)
     if (scrAspect > imgAspect) sh = imgAspect / scrAspect; else sw = scrAspect / imgAspect;
-    const float zoom = 1.04f + std::min(t, 40.0f) * 0.0035f;
-    sw /= zoom; sh /= zoom;
-    static const float dir[4][2] = { { 1, 0.3f }, { -1, 0.2f }, { 0.4f, -1 }, { -0.6f, -0.6f } };
-    const float p = std::min(t / 25.0f, 1.0f) * 2 - 1;   // -1 → 1 로 천천히 이동
-    const float cx = 0.5f + dir[s % 4][0] * (1 - sw) * 0.5f * p, cy = 0.5f + dir[s % 4][1] * (1 - sh) * 0.5f * p;
+    float cx = 0.5f, cy = 0.5f;                          // plain: 확대·이동 없이 가운데 고정 (장면마다 구도가 같다)
+    if (!plain) {
+        const float zoom = 1.04f + std::min(t, 40.0f) * 0.0035f;
+        sw /= zoom; sh /= zoom;
+        static const float dir[4][2] = { { 1, 0.3f }, { -1, 0.2f }, { 0.4f, -1 }, { -0.6f, -0.6f } };
+        const float p = std::min(t / 25.0f, 1.0f) * 2 - 1;   // -1 → 1 로 천천히 이동
+        cx = 0.5f + dir[s % 4][0] * (1 - sw) * 0.5f * p; cy = 0.5f + dir[s % 4][1] * (1 - sh) * 0.5f * p;
+    }
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, scenes[s].image);
     glColor4f(1, 1, 1, alpha);
@@ -287,9 +293,10 @@ void Cinematic::Draw(int w, int h)
 
     // 1) 그림: 이전 장면 위에 새 장면을 점점 진하게 (첫 장면은 검은 화면에서)
     // 장면 전환은 겹치지 않고 검은 화면을 거친다: 이전 그림 페이드 아웃 → 다음 그림 페이드 인
+    // plain(유물 복원 장면)은 검은 화면 없이 이전 그림 위에 다음 그림을 바로 겹친다 (같은 구도라 유물이 제자리에 있다)
     const bool first = prevScene < 0;
-    const float outA = first ? 0 : 1 - Smooth01(crossfade * 2);
-    const float cf = first ? Smooth01(crossfade) : Smooth01(crossfade * 2 - 1);   // 다음 그림의 진하기
+    const float outA = first ? 0 : plain ? (crossfade < 1 ? 1.0f : 0.0f) : 1 - Smooth01(crossfade * 2);
+    const float cf = first || plain ? Smooth01(crossfade) : Smooth01(crossfade * 2 - 1);   // 다음 그림의 진하기
     if (outA > 0) DrawImage(prevScene, outA, prevSceneTime + sceneTime, w, h);   // 이전 그림은 하던 확대·이동을 이어 가며 어두워진다
     DrawImage(scene, cf, sceneTime, w, h);
 
