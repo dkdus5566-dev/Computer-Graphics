@@ -64,6 +64,7 @@ bool Game::Init()
     keyItem.model.Load(keyItem.file);
     if (!puzzle.Setup(maze, &keyItem.model, kPedHeight)) printf("그림자 퍼즐 없음 (K 칸 주변에 벽·길이 맞지 않거나 열쇠 모델 없음) → 열쇠가 처음부터 단상 위에\n");
     lockModel.Load("Models/lock.item");              // 없으면 자물쇠 없이 그린다
+    minoModel.Load("Models/study_minotaur_cloaked.item");   // 없으면 임시 모양으로 그린다
     ending[0].Load("Story/ending1.txt");             // 엔딩: 오프닝처럼 자막과 함께 (없으면 바로 탈출 화면)
     ending[1].Load("Story/ending2.txt");
     TextRender::Init();                              // Noto Serif KR (Fonts/)
@@ -826,13 +827,24 @@ void Game::DrawLock() const
     glPopMatrix();
 }
 
-// 임시 미노타우르스: 미노타우르스 SOR 모델이 생기면 .item으로 바꾼다
+// 미노타우르스: 전신 SOR 모델(앞면 +z)을 키 kMinoHeight로 맞춰 칸 가운데 바닥에 세우고 플레이어 쪽으로 돌린다.
+// 모델 파일이 없으면 아래 임시 모양(원기둥·구)으로 그린다
+static const float kMinoHeight = 2.1f;   // 벽 높이 2.6
 void Game::DrawMinotaur() const
 {
     if (!hasMinotaur) return;
     glPushMatrix();
     glTranslatef(minoX, 0, minoZ);
     glRotatef(std::atan2(player.x - minoX, player.z - minoZ) * 180.0f / (float)M_PI, 0, 1, 0);   // 플레이어를 바라본다
+    if (minoModel.Loaded()) {
+        const Vec3& a = minoModel.boundsMin; const Vec3& b = minoModel.boundsMax;
+        const float k = kMinoHeight / std::max(b.y - a.y, 1e-4f);
+        glScalef(k, k, k);
+        glTranslatef(-(a.x + b.x) / 2, -a.y, -(a.z + b.z) / 2);   // 가운데를 칸 중심, 발을 바닥에
+        minoModel.DrawOpaque();
+        glPopMatrix();
+        return;
+    }
     GLUquadric* q = gluNewQuadric();
     glColor3f(0.30f, 0.20f, 0.14f);
     glPushMatrix(); glRotatef(-90, 1, 0, 0); gluCylinder(q, 0.45, 0.35, 1.5, 24, 4); glPopMatrix();   // 몸통
