@@ -604,6 +604,9 @@ void Game::UpdateAudio(float dt)
     const bool inMaze = state == State::Play || state == State::Restore;
     const bool playing = state == State::Play && screen == Screen::None;
     if (inMaze) Sound::Loop("amb_wind", 0.35f, true); else Sound::StopLoop("amb_wind");
+    // 스토리 배경음악: 오프닝 동안 bgm_ancient_history, 엔딩과 탈출 화면 동안 bgm_adventure (배경음 크기 설정을 따른다)
+    if (state == State::Prologue) Sound::Loop("bgm_ancient_history", 0.6f, true); else Sound::StopLoop("bgm_ancient_history");
+    if (state == State::Ending || state == State::Clear) Sound::Loop("bgm_adventure", 0.6f, true); else Sound::StopLoop("bgm_adventure");
     float breath = 0;
     if (playing && hasMinotaur) breath = 0.85f * std::clamp(1.0f - (std::hypot(player.x - minoX, player.z - minoZ) - 2.0f) / 6.0f, 0.0f, 1.0f);
     if (breath > 0.02f) Sound::Loop("mino_breath", breath); else Sound::StopLoop("mino_breath");
