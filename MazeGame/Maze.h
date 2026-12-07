@@ -43,6 +43,7 @@ private:
     std::vector<std::string> rows;
     unsigned list = 0;
     unsigned texBrick = 0, texFloor = 0, texBand = 0;
+    unsigned texMasonry = 0, texPaving = 0, texMurals[12] = {};
     std::vector<float> fakeAlpha;              // 칸마다 (row·Cols + col) 가짜 벽이 보이는 정도
     void DrawWallBox(int col, int row, float alpha = 1.0f) const;  // 벽 한 칸의 보이는 면 (텍스처 포함). alpha < 1이면 반투명
 };
