@@ -1,9 +1,16 @@
-﻿#include "Maze.h"
-#include <GL/freeglut.h>
+﻿#define NOMINMAX
+#include <windows.h>
 #include <algorithm>
+namespace Gdiplus { using std::min; using std::max; }
+#include <gdiplus.h>
+#pragma comment(lib, "gdiplus.lib")
+
+#include "Maze.h"
+#include <GL/freeglut.h>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 
 bool Maze::Load(const char* path)
 {
@@ -138,6 +145,70 @@ unsigned Upload(const Image& img)
     return id;
 }
 
+// 주요 장소에는 주제에 맞는 장면을 고정하고, 일반 통로에는 네 칸 간격으로 한 면에만 그린다.
+constexpr const wchar_t* muralFiles[] = {
+    L"Images/maze/ariadne.jpg", L"Images/maze/minotaur.jpg",
+    L"Images/maze/daedalus.jpg", L"Images/maze/hermes.jpg",
+    L"Images/maze/poseidon.jpg", L"Images/maze/athena.jpg",
+    L"Images/maze/orpheus.jpg", L"Images/maze/selene.jpg",
+    L"Images/maze/pegasus.jpg", L"Images/maze/heracles.jpg",
+    L"Images/maze/artemis.jpg", L"Images/maze/dionysus.jpg"
+};
+
+int MuralOnFace(const Maze& maze, int col, int row, int wallCol, int wallRow)
+{
+    if (maze.At(col, row) != '.') return -1;
+    if (col == 16 && row == 23) return wallRow == row + 1 ? 0 : -1;  // 출발 직후 오른쪽 벽
+    struct Landmark { int col, row, scene; };
+    constexpr Landmark landmarks[] = {{15,21,0}, {15,15,1}, {7,13,2}, {25,3,3}};
+    for (const auto& place : landmarks)
+        if (col == place.col && row == place.row) return place.scene;
+
+    if ((col + row) % 4 != 0) return -1;
+    const int dc[] = {0, 1, 0, -1}, dr[] = {-1, 0, 1, 0};
+    const int group = col / 4 + row / 4;
+    for (int step = 0; step < 4; ++step) {
+        int side = (group + step) % 4;
+        int x = col + dc[side], z = row + dr[side];
+        if (maze.At(x, z) != '#') continue;
+        // 그림자 퍼즐에서 열쇠 모양이 비치는 벽은 비워 둔다.
+        if (maze.At(col - dc[side], row - dr[side]) == 'K') continue;
+        return x == wallCol && z == wallRow ? (group + row) % static_cast<int>(std::size(muralFiles)) : -1;
+    }
+    return -1;
+}
+
+unsigned LoadSurface(const wchar_t* file, bool ochreWall = false)
+{
+    Gdiplus::Bitmap bitmap(file);
+    const int w = bitmap.GetWidth(), h = bitmap.GetHeight();
+    Gdiplus::Rect rect(0, 0, w, h);
+    Gdiplus::BitmapData data{};
+    if (bitmap.GetLastStatus() != Gdiplus::Ok || w <= 0 || h <= 0 ||
+        bitmap.LockBits(&rect, Gdiplus::ImageLockModeRead, PixelFormat24bppRGB, &data) != Gdiplus::Ok) {
+        printf("미로 표면을 열 수 없음: %ls\n", file);
+        return 0;
+    }
+    // 돌결의 밝고 어두운 부분을 보존하면서 벽의 중간색을 황금빛으로 옮긴다.
+    unsigned char red[256], green[256], blue[256];
+    for (int i = 0; i < 256; ++i) {
+        const int midtone = std::min(i, 255 - i);
+        red[i]   = static_cast<unsigned char>(ochreWall ? i + 0.66f * midtone : i);
+        green[i] = static_cast<unsigned char>(ochreWall ? i + 0.15f * midtone : i);
+        blue[i]  = static_cast<unsigned char>(ochreWall ? i * 0.71f : i);
+    }
+    Image image(w, h);
+    for (int y = 0; y < h; ++y) {
+        const auto* src = static_cast<const unsigned char*>(data.Scan0) + y * data.Stride;
+        auto* dst = image.px.data() + (size_t)(h - 1 - y) * w * 3;
+        for (int x = 0; x < w; ++x, src += 3, dst += 3) {
+            dst[0] = red[src[2]]; dst[1] = green[src[1]]; dst[2] = blue[src[0]];
+        }
+    }
+    bitmap.UnlockBits(&data);
+    return Upload(image);
+}
+
 // 황색 벽돌: 줄마다 반 장씩 어긋나게 쌓고, 벽돌마다 색을 조금씩 다르게, 얼룩·금·깨진 모서리
 Image MakeBrick()
 {
@@ -234,6 +305,15 @@ void Maze::DrawWallBox(int c, int r, float alpha) const
     for (auto& sd : sides) {
         char nb = At(c + sd.dc, r + sd.dr);
         if (!Open(nb) || (At(c, r) == '%' && nb == '%')) continue;
+        if (texMasonry) {
+            const int scene = At(c, r) == '#' ? MuralOnFace(*this, c + sd.dc, r + sd.dr, c, r) : -1;
+            const unsigned surface = scene >= 0 && texMurals[scene] ? texMurals[scene] : texMasonry;
+            glBindTexture(GL_TEXTURE_2D, surface);
+            glColor4f(1.0f, 0.98f, 0.96f, alpha);
+            const float height[3] = { 0, H, 0 };
+            Quad(sd.p, sd.u, height, sd.n, 4, 6);
+            continue;
+        }
         glBindTexture(GL_TEXTURE_2D, texBrick);
         float base[3] = { sd.p[0], 0, sd.p[2] }, up1[3] = { 0, 0.30f, 0 };
         glColor4f(0.55f * k, 0.48f * k, 0.42f * k, alpha);
@@ -251,7 +331,18 @@ void Maze::DrawWallBox(int c, int r, float alpha) const
 void Maze::Build()
 {
     rng = 12345;
-    if (!texBrick) { texBrick = Upload(MakeBrick()); texFloor = Upload(MakeFloor()); texBand = Upload(MakeBand()); }
+    if (!texBrick) {
+        texBrick = Upload(MakeBrick()); texFloor = Upload(MakeFloor()); texBand = Upload(MakeBand());
+        Gdiplus::GdiplusStartupInput input;
+        ULONG_PTR token = 0;
+        if (Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok) {
+            texMasonry = LoadSurface(L"Images/maze/masonry.jpg", true);
+            texPaving = LoadSurface(L"Images/maze/limestone.jpg");
+            static_assert(std::size(texMurals) == std::size(muralFiles));
+            for (size_t i = 0; i < std::size(muralFiles); ++i) texMurals[i] = LoadSurface(muralFiles[i], true);
+            Gdiplus::GdiplusShutdown(token);
+        }
+    }
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);   // 텍스처 색 × 조명 계산 색
 
     if (list) glDeleteLists(list, 1);
@@ -267,14 +358,20 @@ void Maze::Build()
             const float x0 = c * s, z0 = r * s, k = 0.85f + 0.3f * Hash(c, r);
             if (ch == '#') { DrawWallBox(c, r); continue; }
             if (ch == 'X') continue;
-            // 천장
-            glBindTexture(GL_TEXTURE_2D, texFloor);
+            // 천장과 바닥은 같은 위치에서 같은 석판을 쓴다. 아래를 향하는 천장은 z축 정점 순서가 반대다.
+            const float uWest  = texPaving ? (c + 1) * 0.5f : 0.0f;
+            const float uEast  = texPaving ? (c + 2) * 0.5f : 1.0f;
+            const float vNorth = texPaving ? -r * 0.5f : 1.0f;
+            const float vSouth = texPaving ? -(r + 1) * 0.5f : 0.0f;
+            glBindTexture(GL_TEXTURE_2D, texPaving ? texPaving : texFloor);
+            if (texPaving) glColor3f(1.0f, 0.98f, 0.96f);
+            else glColor3f(0.95f * k, 0.9f * k, 0.85f * k);
             float cp[3] = { x0, H, z0 }, cu[3] = { s, 0, 0 }, cv[3] = { 0, 0, s }, down[3] = { 0, -1, 0 };
-            glColor3f(0.62f, 0.56f, 0.50f);   // 천장: 바닥 텍스처를 조금 어둡게
-            Quad(cp, cu, cv, down, 2, 2, 0, 0, 1, 1);
+            Quad(cp, cu, cv, down, 4, 4, uWest, vNorth, uEast, vSouth);
             if (ch == '^') {
                 // 가시 구덩이: 바닥을 pitDepth만큼 낮추고 네 옆면과 가시를 그린다
                 float bp[3] = { x0, -pitDepth, z0 + s }, bu[3] = { s, 0, 0 }, bv[3] = { 0, 0, -s }, up[3] = { 0, 1, 0 };
+                glBindTexture(GL_TEXTURE_2D, texFloor);
                 glColor3f(0.35f, 0.3f, 0.26f);
                 Quad(bp, bu, bv, up, 2, 2, 0, 0, 1, 1);
                 struct Side { float p[3], u[3], n[3]; } sides[4] = {
@@ -303,10 +400,8 @@ void Maze::Build()
                 continue;
             }
             // 바닥 (가짜 벽 칸 포함)
-            glBindTexture(GL_TEXTURE_2D, texFloor);
             float fp[3] = { x0, 0, z0 + s }, fu[3] = { s, 0, 0 }, fv[3] = { 0, 0, -s }, up[3] = { 0, 1, 0 };
-            glColor3f(0.95f * k, 0.9f * k, 0.85f * k);
-            Quad(fp, fu, fv, up, 4, 4, 0, 0, 1, 1);
+            Quad(fp, fu, fv, up, 4, 4, uWest, vSouth, uEast, vNorth);
             if (ch == 'B') {
                 // 창살: 통로 방향에 수직인 청동 기둥 줄
                 glDisable(GL_TEXTURE_2D);
