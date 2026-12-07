@@ -190,12 +190,13 @@ unsigned LoadSurface(const wchar_t* file, bool ochreWall = false)
         return 0;
     }
     // 돌결의 밝고 어두운 부분을 보존하면서 벽의 중간색을 황금빛으로 옮긴다.
+    constexpr float ochreStrength = 0.55f;
     unsigned char red[256], green[256], blue[256];
     for (int i = 0; i < 256; ++i) {
         const int midtone = std::min(i, 255 - i);
-        red[i]   = static_cast<unsigned char>(ochreWall ? i + 0.66f * midtone : i);
-        green[i] = static_cast<unsigned char>(ochreWall ? i + 0.15f * midtone : i);
-        blue[i]  = static_cast<unsigned char>(ochreWall ? i * 0.71f : i);
+        red[i]   = static_cast<unsigned char>(ochreWall ? i + ochreStrength * 0.66f * midtone : i);
+        green[i] = static_cast<unsigned char>(ochreWall ? i + ochreStrength * 0.15f * midtone : i);
+        blue[i]  = static_cast<unsigned char>(ochreWall ? i * (1.0f - ochreStrength * 0.29f) : i);
     }
     Image image(w, h);
     for (int y = 0; y < h; ++y) {
