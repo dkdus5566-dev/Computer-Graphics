@@ -65,6 +65,7 @@ bool Game::Init()
     if (!puzzle.Setup(maze, &keyItem.model, kPedHeight)) printf("그림자 퍼즐 없음 (K 칸 주변에 벽·길이 맞지 않거나 열쇠 모델 없음) → 열쇠가 처음부터 단상 위에\n");
     lockModel.Load("Models/lock.item");              // 없으면 자물쇠 없이 그린다
     minoModel.Load("Models/study_minotaur_cloaked.item");   // 없으면 임시 모양으로 그린다
+    props.Load(); props.Place(maze);                 // 환경 소품: 막다른 길의 뼈·두개골, 모서리의 거미줄
     ending[0].Load("Story/ending1.txt");             // 엔딩: 오프닝처럼 자막과 함께 (없으면 바로 탈출 화면)
     ending[1].Load("Story/ending2.txt");
     TextRender::Init();                              // Noto Serif KR (Fonts/)
@@ -950,6 +951,7 @@ void Game::Draw(int w, int h)
 
         // 1) 불투명한 것 → 2) 반투명한 것 (깊이 버퍼를 먼저 채워야 투명한 것 뒤가 올바르게 가려진다)
         maze.Draw(time);
+        props.Draw();                        // 환경 소품 (뼈·두개골·거미줄)
         for (const Item& it : items) if (it.onMap) DrawPedestal(it.x, it.z);   // 아이템을 가져가도 단상은 남는다
         if (keyItem.onMap || puzzle.Ready()) DrawPedestal(keyItem.x, keyItem.z);
         for (const Item& it : items) DrawItem(it, false);

@@ -7,6 +7,7 @@
 #include "Cinematic.h"
 #include "ItemModel.h"
 #include "Maze.h"
+#include "MazeProps.h"
 #include "Menu.h"
 #include "Mesh.h"
 #include "Player.h"
@@ -143,6 +144,7 @@ private:
     Item  keyItem = { 'K', "감옥의 열쇠", "Models/key.item", 0.50f, { 0.85f, 0.60f, 0.30f } };
     ItemModel lockModel;                 // 창살에 걸린 자물쇠 (Models/lock.item)
     ItemModel minoModel;                 // 미노타우르스 전신 SOR (Models/study_minotaur_cloaked.item)
+    MazeProps props;                     // 환경 소품: 막다른 길의 뼈·두개골, 모서리의 거미줄 (MazeProps.h)
     ShadowPuzzle puzzle;                 // K 칸의 그림자 퍼즐: 풀면 그 단상에 열쇠가 나타난다
     void  DrawLock() const;
     float minoX = 0, minoZ = 0, barsX = 0, barsZ = 0;   // 미노타우르스와 창살 위치
