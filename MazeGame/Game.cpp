@@ -590,9 +590,8 @@ void Game::DevStart()
 {
     BeginPlay();
     for (Item& it : items) { it.carried = true; it.delivered = false; it.foundAt = time; }
-    keyItem.carried = true; keyItem.foundAt = time;
-    puzzle.SetSolved(); keyItem.onMap = true;   // 퍼즐은 풀린 것으로
-    ShowMessage("개발자 모드 · 유물 4개와 열쇠를 들고 시작합니다.\n창살 앞에서 미노타우르스에게 건네면 능력이 생기고, 한 번 더 E를 누르면 자물쇠를 엽니다.", 6.0f);
+    // 열쇠는 주지 않는다: 그림자 퍼즐(K)을 직접 풀어 얻는지 시험할 수 있게
+    ShowMessage("개발자 모드 · 유물 4개를 들고 시작합니다.\n창살 앞에서 미노타우르스에게 건네면 능력이 생깁니다. 열쇠는 그림자 퍼즐(K)을 풀어 얻습니다.", 6.0f);
 }
 
 // ───────────── 소리 ─────────────
